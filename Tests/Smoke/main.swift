@@ -291,6 +291,94 @@ let agAll = MenuBarFormatter.readout(
     now: expiredNow)
 check(agAll.text == "AG 0%", "antigravityScope .all takes lowest across both pools")
 
+// MARK: - Full menu bar combination matrix
+
+let matrixSnaps = [expiredSnap, codexSnap, agSnap] // claude=70% left, codex=78% left, ag(gemini=66% left, claude=0% left), gemini=missing
+let allEnabled = Set(ProviderID.allCases)
+
+// 1. Pinned provider with missing data shows placeholder instead of nil
+let pinnedMissingTag = MenuBarFormatter.readout(
+    snapshots: matrixSnaps,
+    enabledProviders: allEnabled,
+    mode: .pinned,
+    pinnedProvider: .gemini,
+    metric: .remaining,
+    showProviderTag: true,
+    now: expiredNow)
+check(pinnedMissingTag.text == "GM --" && pinnedMissingTag.hasIssue, "pinned missing provider with tag shows GM --")
+
+let pinnedMissingNoTag = MenuBarFormatter.readout(
+    snapshots: matrixSnaps,
+    enabledProviders: allEnabled,
+    mode: .pinned,
+    pinnedProvider: .gemini,
+    metric: .used,
+    showProviderTag: false,
+    now: expiredNow)
+check(pinnedMissingNoTag.text == "--", "pinned missing provider without tag shows --")
+
+// 2. Lowest + antigravityScope .gemini + metric .used
+let lowestAgGeminiUsed = MenuBarFormatter.readout(
+    snapshots: matrixSnaps,
+    enabledProviders: allEnabled,
+    mode: .lowest,
+    pinnedProvider: .claude,
+    includedProviders: [.claude, .codex, .antigravity],
+    antigravityScope: .gemini,
+    metric: .used,
+    showProviderTag: true,
+    now: expiredNow)
+check(lowestAgGeminiUsed.text == "AG 34%" && lowestAgGeminiUsed.remainingPercent == 66,
+      "lowest + AG gemini scope + used metric picks AG 34%")
+
+// 3. Lowest excluding AG picks Claude (70% left / 30% used)
+let lowestNoAg = MenuBarFormatter.readout(
+    snapshots: matrixSnaps,
+    enabledProviders: allEnabled,
+    mode: .lowest,
+    pinnedProvider: .claude,
+    includedProviders: [.claude, .codex],
+    antigravityScope: .all,
+    metric: .remaining,
+    showProviderTag: false,
+    now: expiredNow)
+check(lowestNoAg.text == "70%" && lowestNoAg.remainingPercent == 70, "lowest excluding AG picks 70%")
+
+// 4. Lowest where all included providers have no data shows "--"
+let lowestOnlyMissing = MenuBarFormatter.readout(
+    snapshots: matrixSnaps,
+    enabledProviders: allEnabled,
+    mode: .lowest,
+    pinnedProvider: .claude,
+    includedProviders: [.gemini],
+    metric: .remaining,
+    showProviderTag: true,
+    now: expiredNow)
+check(lowestOnlyMissing.text == "--", "lowest with only missing provider shows --")
+
+// 5. MiniBars respects includedProviders and antigravityScope
+let miniFiltered = MenuBarFormatter.readout(
+    snapshots: matrixSnaps,
+    enabledProviders: allEnabled,
+    providerOrder: [.antigravity, .codex, .claude, .gemini],
+    mode: .miniBars,
+    pinnedProvider: .claude,
+    includedProviders: [.antigravity, .codex],
+    antigravityScope: .gemini,
+    metric: .remaining,
+    showProviderTag: true,
+    now: expiredNow)
+check(miniFiltered.text == nil && miniFiltered.miniBars.map(\.id) == [.antigravity, .codex],
+      "miniBars filters by includedProviders in providerOrder")
+check(approx(miniFiltered.miniBars[0].remainingFraction ?? -1, 0.66), "miniBars applies antigravityScope .gemini")
+
+// 6. Gauge symbol mapping matches thresholds
+check(MenuBarFormatter.gaugeSymbolName(remainingPercent: 0) == "gauge.with.dots.needle.0percent", "gauge 0%")
+check(MenuBarFormatter.gaugeSymbolName(remainingPercent: 37) == "gauge.with.dots.needle.33percent", "gauge 37%")
+check(MenuBarFormatter.gaugeSymbolName(remainingPercent: 66) == "gauge.with.dots.needle.67percent", "gauge 66%")
+check(MenuBarFormatter.gaugeSymbolName(remainingPercent: 100) == "gauge.with.dots.needle.100percent", "gauge 100%")
+check(MenuBarDisplayMode.lowest.label(metric: .used, language: .zhHans) == "最高已用", "lowest mode label adapts to used metric")
+
 let mbPinnedUsed = MenuBarFormatter.readout(
     snapshots: [expiredSnap, codexSnap],
     enabledProviders: [.claude, .codex],

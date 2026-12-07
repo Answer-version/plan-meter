@@ -236,19 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func gaugeImage(remainingPercent: Int?) -> NSImage? {
-        let symbolName: String
-        if let rem = remainingPercent {
-            switch rem {
-            case ...15: symbolName = "gauge.with.dots.needle.0percent"
-            case ...40: symbolName = "gauge.with.dots.needle.33percent"
-            case ...65: symbolName = "gauge.with.dots.needle.50percent"
-            case ...85: symbolName = "gauge.with.dots.needle.67percent"
-            default: symbolName = "gauge.with.dots.needle.100percent"
-            }
-        } else {
-            symbolName = "gauge.with.dots.needle.50percent"
-        }
-
+        let symbolName = MenuBarFormatter.gaugeSymbolName(remainingPercent: remainingPercent)
         let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "PlanMeter")
             ?? NSImage(systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: "PlanMeter")
             ?? NSImage(systemSymbolName: "gauge", accessibilityDescription: "PlanMeter")

@@ -269,11 +269,19 @@ public enum MenuBarDisplayMode: String, CaseIterable, Codable, Sendable {
     case iconOnly
 
     public var label: String {
+        self.label(metric: .remaining, language: L10n.language)
+    }
+
+    public func label(metric: MenuBarMetric, language: AppLanguage = L10n.language) -> String {
         switch self {
-        case .lowest: return L10n.t("最低剩余", "Lowest Left")
-        case .pinned: return L10n.t("指定厂商", "Pinned")
-        case .miniBars: return L10n.t("迷你水位图", "Mini Bars")
-        case .iconOnly: return L10n.t("仅图标", "Icon Only")
+        case .lowest:
+            switch metric {
+            case .remaining: return L10n.t("最低剩余", "Lowest Left", language: language)
+            case .used: return L10n.t("最高已用", "Highest Used", language: language)
+            }
+        case .pinned: return L10n.t("指定厂商", "Pinned", language: language)
+        case .miniBars: return L10n.t("迷你水位图", "Mini Bars", language: language)
+        case .iconOnly: return L10n.t("仅图标", "Icon Only", language: language)
         }
     }
 }
@@ -321,6 +329,19 @@ public struct MenuBarReadout: Equatable, Sendable {
 }
 
 public enum MenuBarFormatter {
+    public static func gaugeSymbolName(remainingPercent: Int?) -> String {
+        guard let rem = remainingPercent else {
+            return "gauge.with.dots.needle.50percent"
+        }
+        switch rem {
+        case ...15: return "gauge.with.dots.needle.0percent"
+        case ...40: return "gauge.with.dots.needle.33percent"
+        case ...65: return "gauge.with.dots.needle.50percent"
+        case ...85: return "gauge.with.dots.needle.67percent"
+        default: return "gauge.with.dots.needle.100percent"
+        }
+    }
+
     public static func readout(
         snapshots: [ProviderSnapshot],
         enabledProviders: Set<ProviderID>,
@@ -343,8 +364,16 @@ public enum MenuBarFormatter {
             return snapshot.lowestRemainingPercent(now: now)
         }
 
+        let effectiveIncluded: Set<ProviderID> = {
+            if let includedProviders {
+                let intersection = includedProviders.intersection(enabledProviders)
+                return intersection.isEmpty ? enabledProviders : intersection
+            }
+            return enabledProviders
+        }()
+
         let bars: [MiniBarSample] = providerOrder
-            .filter { enabledProviders.contains($0) }
+            .filter { effectiveIncluded.contains($0) }
             .map { id in
                 let rem = enabledSnapshots
                     .first(where: { $0.id == id })
@@ -356,7 +385,7 @@ public enum MenuBarFormatter {
 
         let target: (id: ProviderID, remaining: Int)?
         switch mode {
-        case .iconOnly, .miniBars:
+        case .iconOnly:
             let lowest = enabledSnapshots
                 .compactMap { s -> (ProviderID, Int)? in
                     guard let rem = remaining(for: s) else { return nil }
@@ -367,7 +396,21 @@ public enum MenuBarFormatter {
                 text: nil,
                 remainingPercent: lowest?.1,
                 hasIssue: hasIssue,
-                miniBars: mode == .miniBars ? bars : [])
+                miniBars: [])
+
+        case .miniBars:
+            let scopedSnapshots = enabledSnapshots.filter { effectiveIncluded.contains($0.id) }
+            let lowest = scopedSnapshots
+                .compactMap { s -> (ProviderID, Int)? in
+                    guard let rem = remaining(for: s) else { return nil }
+                    return (s.id, rem)
+                }
+                .min { $0.1 < $1.1 }
+            return MenuBarReadout(
+                text: nil,
+                remainingPercent: lowest?.1,
+                hasIssue: hasIssue,
+                miniBars: bars)
 
         case .pinned:
             if let snap = enabledSnapshots.first(where: { $0.id == pinnedProvider }),
@@ -375,13 +418,13 @@ public enum MenuBarFormatter {
             {
                 target = (snap.id, rem)
             } else {
-                target = nil
+                // Keep a clear placeholder instead of silently looking like Icon Only.
+                let placeholder = showProviderTag ? "\(pinnedProvider.shortTag) --" : "--"
+                return MenuBarReadout(text: placeholder, remainingPercent: nil, hasIssue: true)
             }
 
         case .lowest:
-            let scopedSnapshots = enabledSnapshots.filter { snap in
-                includedProviders?.contains(snap.id) ?? true
-            }
+            let scopedSnapshots = enabledSnapshots.filter { effectiveIncluded.contains($0.id) }
             target = scopedSnapshots
                 .compactMap { s -> (ProviderID, Int)? in
                     guard let rem = remaining(for: s) else { return nil }
@@ -391,7 +434,7 @@ public enum MenuBarFormatter {
         }
 
         guard let target else {
-            return MenuBarReadout(text: nil, remainingPercent: nil, hasIssue: hasIssue)
+            return MenuBarReadout(text: "--", remainingPercent: nil, hasIssue: hasIssue)
         }
 
         let value: Int

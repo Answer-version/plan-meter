@@ -123,7 +123,7 @@ struct SettingsView: View {
                             Spacer()
                             Picker("", selection: self.$store.menuBarDisplayMode) {
                                 ForEach(MenuBarDisplayMode.allCases, id: \.self) { mode in
-                                    Text(mode.label).tag(mode)
+                                    Text(mode.label(metric: self.store.menuBarMetric, language: self.lang)).tag(mode)
                                 }
                             }
                             .labelsHidden()
@@ -131,19 +131,27 @@ struct SettingsView: View {
                             .controlSize(.small)
                         }
 
-                        if self.store.menuBarDisplayMode == .lowest {
+                        if self.store.menuBarDisplayMode == .lowest || self.store.menuBarDisplayMode == .miniBars {
+                            let activeSelectedCount = self.store.menuBarLowestProviders
+                                .intersection(self.store.enabledProviders)
+                                .count
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(self.t("参与统计的厂商", "Included Providers"))
+                                Text(self.store.menuBarDisplayMode == .miniBars
+                                    ? self.t("显示在水位图中的厂商", "Providers in Mini Bars")
+                                    : self.t("参与统计的厂商", "Included Providers"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                                 HStack(spacing: 6) {
                                     ForEach(self.store.providerOrder, id: \.self) { id in
                                         let enabled = self.store.enabledProviders.contains(id)
                                         let selected = self.store.menuBarLowestProviders.contains(id) && enabled
+                                        let isLastSelected = selected && activeSelectedCount <= 1
                                         let accent = ProviderStyle.accent(for: id)
                                         Button(action: {
                                             guard enabled else { return }
                                             if self.store.menuBarLowestProviders.contains(id) {
+                                                // Keep at least one enabled provider selected.
+                                                guard activeSelectedCount > 1 else { return }
                                                 self.store.menuBarLowestProviders.remove(id)
                                             } else {
                                                 self.store.menuBarLowestProviders.insert(id)
@@ -169,7 +177,7 @@ struct SettingsView: View {
                                         }
                                         .buttonStyle(.plain)
                                         .opacity(enabled ? 1 : 0.35)
-                                        .disabled(!enabled)
+                                        .disabled(!enabled || isLastSelected)
                                     }
                                 }
                             }
@@ -182,18 +190,25 @@ struct SettingsView: View {
                                 Spacer()
                                 Picker("", selection: self.$store.menuBarPinnedProvider) {
                                     ForEach(self.store.providerOrder, id: \.self) { id in
-                                        Text(id.displayName).tag(id)
+                                        let off = !self.store.enabledProviders.contains(id)
+                                        Text(off ? "\(id.displayName) (\(self.t("未启用", "Off")))" : id.displayName)
+                                            .tag(id)
                                     }
                                 }
                                 .labelsHidden()
                                 .frame(width: 118)
                                 .controlSize(.small)
                             }
+
+                            if let pinnedHint = self.pinnedStatusHint {
+                                Text(pinnedHint)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(ProviderStyle.stateColor(.needsLogin))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
 
-                        if self.store.enabledProviders.contains(.antigravity),
-                           self.store.menuBarDisplayMode != .pinned || self.store.menuBarPinnedProvider == .antigravity
-                        {
+                        if self.shouldShowAntigravityScopePicker {
                             HStack {
                                 Text(self.t("Antigravity 统计组", "Antigravity Pool"))
                                     .font(.system(size: 12))
@@ -209,36 +224,36 @@ struct SettingsView: View {
                             }
                         }
 
-                        if self.store.menuBarDisplayMode != .iconOnly && self.store.menuBarDisplayMode != .miniBars {
-                            HStack {
-                                Text(self.t("百分比口径", "Metric"))
-                                    .font(.system(size: 12))
-                                Spacer()
-                                Picker("", selection: self.$store.menuBarMetric) {
-                                    ForEach(MenuBarMetric.allCases, id: \.self) { metric in
-                                        Text(metric.label).tag(metric)
-                                    }
+                        HStack {
+                            Text(self.t("百分比口径", "Metric"))
+                                .font(.system(size: 12))
+                            Spacer()
+                            Picker("", selection: self.$store.menuBarMetric) {
+                                ForEach(MenuBarMetric.allCases, id: \.self) { metric in
+                                    Text(metric.label).tag(metric)
                                 }
-                                .labelsHidden()
-                                .pickerStyle(.segmented)
-                                .frame(width: 118)
-                                .controlSize(.small)
                             }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(width: 118)
+                            .controlSize(.small)
+                        }
 
+                        if self.store.menuBarDisplayMode == .lowest || self.store.menuBarDisplayMode == .pinned {
                             Toggle(isOn: self.$store.menuBarShowProviderTag) {
                                 Text(self.t("显示厂商简称（如 CL 58%）", "Show provider tag (e.g. CL 58%)"))
                                     .font(.system(size: 12))
                             }
                             .toggleStyle(.switch)
                             .controlSize(.mini)
-
-                            Toggle(isOn: self.$store.syncCardMetric) {
-                                Text(self.t("面板卡片同步使用该口径", "Sync metric with popover cards"))
-                                    .font(.system(size: 12))
-                            }
-                            .toggleStyle(.switch)
-                            .controlSize(.mini)
                         }
+
+                        Toggle(isOn: self.$store.syncCardMetric) {
+                            Text(self.t("面板卡片同步使用该口径", "Sync metric with popover cards"))
+                                .font(.system(size: 12))
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
 
                         Divider().opacity(0.35)
                         HStack {
@@ -506,14 +521,45 @@ struct SettingsView: View {
         }
     }
 
+    private var shouldShowAntigravityScopePicker: Bool {
+        guard self.store.enabledProviders.contains(.antigravity) else { return false }
+        switch self.store.menuBarDisplayMode {
+        case .pinned:
+            return self.store.menuBarPinnedProvider == .antigravity
+        case .lowest, .miniBars:
+            return self.store.menuBarLowestProviders.contains(.antigravity)
+        case .iconOnly:
+            return true
+        }
+    }
+
+    private var pinnedStatusHint: String? {
+        let pinned = self.store.menuBarPinnedProvider
+        if !self.store.enabledProviders.contains(pinned) {
+            return self.t("\(pinned.displayName) 当前未启用，菜单栏将显示占位符。", "\(pinned.displayName) is disabled — menu bar shows placeholder.")
+        }
+        let snap = self.store.snapshots.first(where: { $0.id == pinned })
+        let rem: Int? = {
+            guard let snap else { return nil }
+            if snap.id == .antigravity, self.store.antigravityQuotaScope != .all {
+                return snap.lowestRemainingPercent(now: Date(), windowFilter: self.store.antigravityQuotaScope.matches)
+            }
+            return snap.lowestRemainingPercent(now: Date())
+        }()
+        if rem == nil {
+            return self.t("\(pinned.displayName) 当前暂无可用额度数据（请先完成登录或刷新）。", "\(pinned.displayName) has no active quota data yet.")
+        }
+        return nil
+    }
+
     @ViewBuilder
     private var menuBarPreviewCapsule: some View {
         let readout = self.store.menuBarReadout()
         HStack(spacing: 4) {
-            if !readout.miniBars.isEmpty {
+            if self.store.menuBarDisplayMode == .miniBars, !readout.miniBars.isEmpty {
                 Image(nsImage: MenuBarIconRenderer.miniBarsImage(samples: readout.miniBars))
             } else {
-                Image(systemName: "gauge.with.dots.needle.50percent")
+                Image(systemName: MenuBarFormatter.gaugeSymbolName(remainingPercent: readout.remainingPercent))
                     .font(.system(size: 10))
                 if let text = readout.text {
                     Text(text)
