@@ -191,6 +191,24 @@ struct SettingsView: View {
                             }
                         }
 
+                        if self.store.enabledProviders.contains(.antigravity),
+                           self.store.menuBarDisplayMode != .pinned || self.store.menuBarPinnedProvider == .antigravity
+                        {
+                            HStack {
+                                Text(self.t("Antigravity 统计组", "Antigravity Pool"))
+                                    .font(.system(size: 12))
+                                Spacer()
+                                Picker("", selection: self.$store.antigravityQuotaScope) {
+                                    ForEach(AntigravityQuotaScope.allCases, id: \.self) { scope in
+                                        Text(scope.label).tag(scope)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width: 118)
+                                .controlSize(.small)
+                            }
+                        }
+
                         if self.store.menuBarDisplayMode != .iconOnly && self.store.menuBarDisplayMode != .miniBars {
                             HStack {
                                 Text(self.t("百分比口径", "Metric"))

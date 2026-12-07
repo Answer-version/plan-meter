@@ -172,12 +172,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.store.$providerOrder,
             self.store.$appLanguage)
 
-        Publishers.CombineLatest3(a, b, self.store.$menuBarLowestProviders)
-            .map { groupA, groupB, lowestProviders -> StatusPresentation in
+        let c = Publishers.CombineLatest(
+            self.store.$menuBarLowestProviders,
+            self.store.$antigravityQuotaScope)
+
+        Publishers.CombineLatest3(a, b, c)
+            .map { groupA, groupB, groupC -> StatusPresentation in
                 // Use the emitted tuple values directly because `@Published`
                 // fires during `willSet`, before `self.store.*` holds the new value.
                 let (snapshots, enabledProviders, mode, pinned) = groupA
                 let (metric, showTag, order, language) = groupB
+                let (lowestProviders, agScope) = groupC
                 let now = Date()
                 let readout = MenuBarFormatter.readout(
                     snapshots: snapshots,
@@ -186,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     mode: mode,
                     pinnedProvider: pinned,
                     includedProviders: lowestProviders,
+                    antigravityScope: agScope,
                     metric: metric,
                     showProviderTag: showTag,
                     now: now)
@@ -194,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     enabledProviders: enabledProviders,
                     providerOrder: order,
                     metric: metric,
+                    antigravityScope: agScope,
                     language: language,
                     now: now)
                 return StatusPresentation(readout: readout, tooltip: tooltip)

@@ -262,6 +262,35 @@ let mbLowestFiltered = MenuBarFormatter.readout(
     now: expiredNow)
 check(mbLowestFiltered.text == "CX 78%", "menu bar lowest respects includedProviders filter")
 
+let agSnap = ProviderSnapshot(
+    id: .antigravity,
+    state: .ok,
+    windows: [
+        QuotaWindow(id: "ag-0", label: "Gemini · 5 小时", usedPercent: 34, resetsAt: expiredNow.addingTimeInterval(3600), group: "gemini"),
+        QuotaWindow(id: "ag-1", label: "Claude/GPT · 每周", usedPercent: 100, resetsAt: expiredNow.addingTimeInterval(86400), group: "claude_gpt"),
+    ])
+let agGeminiOnly = MenuBarFormatter.readout(
+    snapshots: [agSnap],
+    enabledProviders: [.antigravity],
+    mode: .pinned,
+    pinnedProvider: .antigravity,
+    antigravityScope: .gemini,
+    metric: .remaining,
+    showProviderTag: true,
+    now: expiredNow)
+check(agGeminiOnly.text == "AG 66%", "antigravityScope .gemini excludes exhausted Claude/GPT pool")
+
+let agAll = MenuBarFormatter.readout(
+    snapshots: [agSnap],
+    enabledProviders: [.antigravity],
+    mode: .pinned,
+    pinnedProvider: .antigravity,
+    antigravityScope: .all,
+    metric: .remaining,
+    showProviderTag: true,
+    now: expiredNow)
+check(agAll.text == "AG 0%", "antigravityScope .all takes lowest across both pools")
+
 let mbPinnedUsed = MenuBarFormatter.readout(
     snapshots: [expiredSnap, codexSnap],
     enabledProviders: [.claude, .codex],

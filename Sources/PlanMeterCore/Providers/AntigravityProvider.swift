@@ -292,12 +292,14 @@ public struct AntigravityProvider: UsageProvider {
                 default: kind = bucketName
                 }
 
+                let groupKey = Self.groupKey(groupName, bucketID: bucket["bucketId"] as? String)
                 windows.append(QuotaWindow(
                     id: "ag-\(groupIndex)-\(bucketIndex)",
                     label: "\(Self.groupLabel(groupName)) · \(kind)",
                     usedPercent: (1 - remaining) * 100,
                     windowMinutes: minutes,
-                    resetsAt: ISO8601.date(bucket["resetTime"] as? String)))
+                    resetsAt: ISO8601.date(bucket["resetTime"] as? String),
+                    group: groupKey))
             }
         }
 
@@ -307,6 +309,14 @@ public struct AntigravityProvider: UsageProvider {
             return 2
         }
         return windows.sorted { rank($0) < rank($1) }
+    }
+
+    static func groupKey(_ raw: String, bucketID: String?) -> String? {
+        let lower = raw.lowercased()
+        let bucket = (bucketID ?? "").lowercased()
+        if lower.contains("gemini") || bucket.hasPrefix("gemini") { return "gemini" }
+        if lower.contains("claude") || lower.contains("gpt") || bucket.hasPrefix("3p") { return "claude_gpt" }
+        return nil
     }
 
     static func groupLabel(_ raw: String) -> String {

@@ -48,6 +48,11 @@ final class UsageStore: ObservableObject {
         didSet { self.saveSettings() }
     }
 
+    /// Which Antigravity quota pool(s) participate in menu bar calculations.
+    @Published var antigravityQuotaScope: AntigravityQuotaScope {
+        didSet { self.saveSettings() }
+    }
+
     @Published var menuBarMetric: MenuBarMetric {
         didSet { self.saveSettings() }
     }
@@ -159,6 +164,7 @@ final class UsageStore: ObservableObject {
     private static let menuBarModeKey = "planmeter.menuBarDisplayMode"
     private static let menuBarPinnedKey = "planmeter.menuBarPinnedProvider"
     private static let menuBarLowestKey = "planmeter.menuBarLowestProviders"
+    private static let antigravityScopeKey = "planmeter.antigravityQuotaScope"
     private static let menuBarMetricKey = "planmeter.menuBarMetric"
     private static let menuBarTagKey = "planmeter.menuBarShowProviderTag"
     private static let syncCardMetricKey = "planmeter.syncCardMetric"
@@ -211,6 +217,14 @@ final class UsageStore: ObservableObject {
             self.menuBarLowestProviders = Set(rawLowest.compactMap(ProviderID.init(rawValue:)))
         } else {
             self.menuBarLowestProviders = Set(ProviderID.allCases)
+        }
+
+        if let rawScope = defaults.string(forKey: Self.antigravityScopeKey),
+           let scope = AntigravityQuotaScope(rawValue: rawScope)
+        {
+            self.antigravityQuotaScope = scope
+        } else {
+            self.antigravityQuotaScope = .all
         }
 
         if let rawMetric = defaults.string(forKey: Self.menuBarMetricKey),
@@ -505,6 +519,7 @@ final class UsageStore: ObservableObject {
             mode: self.menuBarDisplayMode,
             pinnedProvider: self.menuBarPinnedProvider,
             includedProviders: self.menuBarLowestProviders,
+            antigravityScope: self.antigravityQuotaScope,
             metric: self.menuBarMetric,
             showProviderTag: self.menuBarShowProviderTag,
             now: now)
@@ -516,6 +531,7 @@ final class UsageStore: ObservableObject {
             enabledProviders: self.enabledProviders,
             providerOrder: self.providerOrder,
             metric: self.menuBarMetric,
+            antigravityScope: self.antigravityQuotaScope,
             now: now)
     }
 
@@ -524,6 +540,7 @@ final class UsageStore: ObservableObject {
         enabledProviders: Set<ProviderID>,
         providerOrder: [ProviderID],
         metric: MenuBarMetric,
+        antigravityScope: AntigravityQuotaScope = .all,
         language: AppLanguage = L10n.language,
         now: Date = Date()) -> String
     {
@@ -532,8 +549,14 @@ final class UsageStore: ObservableObject {
         let ordered = providerOrder.filter { enabledProviders.contains($0) }
         for id in ordered {
             guard let snap = snapshots.first(where: { $0.id == id }) else { continue }
-            if let rem = snap.lowestRemainingPercent(now: now) {
-                let tier = snap.plan.map { " (\($0))" } ?? ""
+            let rem: Int? = (snap.id == .antigravity && antigravityScope != .all)
+                ? snap.lowestRemainingPercent(now: now, windowFilter: antigravityScope.matches)
+                : snap.lowestRemainingPercent(now: now)
+            if let rem {
+                let scopeNote = (snap.id == .antigravity && antigravityScope != .all)
+                    ? " · \(antigravityScope.label)"
+                    : ""
+                let tier = snap.plan.map { " (\($0)\(scopeNote))" } ?? (scopeNote.isEmpty ? "" : " (\(antigravityScope.label))")
                 switch metric {
                 case .remaining:
                     lines.append(en ? "\(snap.name)\(tier): \(rem)% left" : "\(snap.name)\(tier)：剩余 \(rem)%")
@@ -596,6 +619,7 @@ final class UsageStore: ObservableObject {
         defaults.set(self.menuBarDisplayMode.rawValue, forKey: Self.menuBarModeKey)
         defaults.set(self.menuBarPinnedProvider.rawValue, forKey: Self.menuBarPinnedKey)
         defaults.set(self.menuBarLowestProviders.map(\.rawValue), forKey: Self.menuBarLowestKey)
+        defaults.set(self.antigravityQuotaScope.rawValue, forKey: Self.antigravityScopeKey)
         defaults.set(self.menuBarMetric.rawValue, forKey: Self.menuBarMetricKey)
         defaults.set(self.menuBarShowProviderTag, forKey: Self.menuBarTagKey)
         defaults.set(self.syncCardMetric, forKey: Self.syncCardMetricKey)

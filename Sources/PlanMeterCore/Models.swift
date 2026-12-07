@@ -66,6 +66,8 @@ public struct QuotaWindow: Identifiable, Codable, Equatable, Sendable {
     /// Overage / pay-as-you-go budgets set this to false so they don't skew
     /// the plan's remaining percentage.
     public var countsTowardSummary: Bool
+    /// Optional quota pool/group identifier (e.g. "gemini" vs "claude_gpt" for Antigravity).
+    public var group: String?
 
     public init(
         id: String,
@@ -74,7 +76,8 @@ public struct QuotaWindow: Identifiable, Codable, Equatable, Sendable {
         windowMinutes: Int? = nil,
         resetsAt: Date? = nil,
         note: String? = nil,
-        countsTowardSummary: Bool = true)
+        countsTowardSummary: Bool = true,
+        group: String? = nil)
     {
         self.id = id
         self.label = label
@@ -83,10 +86,11 @@ public struct QuotaWindow: Identifiable, Codable, Equatable, Sendable {
         self.resetsAt = resetsAt
         self.note = note
         self.countsTowardSummary = countsTowardSummary
+        self.group = group
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, usedPercent, windowMinutes, resetsAt, note, countsTowardSummary
+        case id, label, usedPercent, windowMinutes, resetsAt, note, countsTowardSummary, group
     }
 
     public init(from decoder: Decoder) throws {
@@ -98,6 +102,7 @@ public struct QuotaWindow: Identifiable, Codable, Equatable, Sendable {
         self.resetsAt = try container.decodeIfPresent(Date.self, forKey: .resetsAt)
         self.note = try container.decodeIfPresent(String.self, forKey: .note)
         self.countsTowardSummary = try container.decodeIfPresent(Bool.self, forKey: .countsTowardSummary) ?? true
+        self.group = try container.decodeIfPresent(String.self, forKey: .group)
     }
 
     public var usedFraction: Double {
@@ -188,22 +193,58 @@ public struct ProviderSnapshot: Identifiable, Codable, Equatable, Sendable {
         self.lowestRemainingPercent(now: Date())
     }
 
-    public func lowestRemainingPercent(now: Date) -> Int? {
-        guard let used = self.highestUsedPercent(now: now) else { return nil }
+    public func lowestRemainingPercent(
+        now: Date,
+        windowFilter: ((QuotaWindow) -> Bool)? = nil) -> Int?
+    {
+        guard let used = self.highestUsedPercent(now: now, windowFilter: windowFilter) else { return nil }
         return Int((100 - used).rounded())
     }
 
-    public func highestUsedPercent(now: Date = Date()) -> Double? {
-        let activeSummary = self.windows.filter { $0.countsTowardSummary && !$0.isExpired(now: now) }
+    public func highestUsedPercent(
+        now: Date = Date(),
+        windowFilter: ((QuotaWindow) -> Bool)? = nil) -> Double?
+    {
+        let scoped = self.windows.filter { window in
+            window.countsTowardSummary && (windowFilter?(window) ?? true)
+        }
+        let activeSummary = scoped.filter { !$0.isExpired(now: now) }
         if let maxUsed = activeSummary.map(\.usedPercent).max() {
             return maxUsed
         }
         // If all windows have expired reset timestamps, avoid reporting stale cached numbers.
-        let summaryWindows = self.windows.filter(\.countsTowardSummary)
-        if summaryWindows.allSatisfy({ $0.resetsAt != nil }) {
+        if scoped.allSatisfy({ $0.resetsAt != nil }) {
             return nil
         }
-        return summaryWindows.map(\.usedPercent).max()
+        return scoped.map(\.usedPercent).max()
+    }
+}
+
+public enum AntigravityQuotaScope: String, CaseIterable, Codable, Sendable {
+    case all
+    case gemini
+    case claudeGPT = "claude_gpt"
+
+    public var label: String {
+        switch self {
+        case .all: return L10n.t("全部", "All")
+        case .gemini: return "Gemini"
+        case .claudeGPT: return "Claude/GPT"
+        }
+    }
+
+    public func matches(_ window: QuotaWindow) -> Bool {
+        switch self {
+        case .all:
+            return true
+        case .gemini:
+            if let group = window.group { return group == "gemini" }
+            return window.label.lowercased().contains("gemini")
+        case .claudeGPT:
+            if let group = window.group { return group == "claude_gpt" }
+            let lower = window.label.lowercased()
+            return lower.contains("claude") || lower.contains("gpt")
+        }
     }
 }
 
@@ -287,6 +328,7 @@ public enum MenuBarFormatter {
         mode: MenuBarDisplayMode,
         pinnedProvider: ProviderID,
         includedProviders: Set<ProviderID>? = nil,
+        antigravityScope: AntigravityQuotaScope = .all,
         metric: MenuBarMetric,
         showProviderTag: Bool,
         now: Date = Date()) -> MenuBarReadout
@@ -294,12 +336,19 @@ public enum MenuBarFormatter {
         let enabledSnapshots = snapshots.filter { enabledProviders.contains($0.id) }
         let hasIssue = enabledSnapshots.contains { $0.state != .ok || $0.warning != nil }
 
+        func remaining(for snapshot: ProviderSnapshot) -> Int? {
+            if snapshot.id == .antigravity, antigravityScope != .all {
+                return snapshot.lowestRemainingPercent(now: now, windowFilter: antigravityScope.matches)
+            }
+            return snapshot.lowestRemainingPercent(now: now)
+        }
+
         let bars: [MiniBarSample] = providerOrder
             .filter { enabledProviders.contains($0) }
             .map { id in
                 let rem = enabledSnapshots
-                    .first(where: { $0.id == id })?
-                    .lowestRemainingPercent(now: now)
+                    .first(where: { $0.id == id })
+                    .flatMap(remaining(for:))
                 return MiniBarSample(
                     id: id,
                     remainingFraction: rem.map { Double($0) / 100.0 })
@@ -310,7 +359,7 @@ public enum MenuBarFormatter {
         case .iconOnly, .miniBars:
             let lowest = enabledSnapshots
                 .compactMap { s -> (ProviderID, Int)? in
-                    guard let rem = s.lowestRemainingPercent(now: now) else { return nil }
+                    guard let rem = remaining(for: s) else { return nil }
                     return (s.id, rem)
                 }
                 .min { $0.1 < $1.1 }
@@ -322,7 +371,7 @@ public enum MenuBarFormatter {
 
         case .pinned:
             if let snap = enabledSnapshots.first(where: { $0.id == pinnedProvider }),
-               let rem = snap.lowestRemainingPercent(now: now)
+               let rem = remaining(for: snap)
             {
                 target = (snap.id, rem)
             } else {
@@ -335,7 +384,7 @@ public enum MenuBarFormatter {
             }
             target = scopedSnapshots
                 .compactMap { s -> (ProviderID, Int)? in
-                    guard let rem = s.lowestRemainingPercent(now: now) else { return nil }
+                    guard let rem = remaining(for: s) else { return nil }
                     return (s.id, rem)
                 }
                 .min { $0.1 < $1.1 }
