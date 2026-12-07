@@ -172,8 +172,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.store.$providerOrder,
             self.store.$appLanguage)
 
-        Publishers.CombineLatest(a, b)
-            .map { groupA, groupB -> StatusPresentation in
+        Publishers.CombineLatest3(a, b, self.store.$menuBarLowestProviders)
+            .map { groupA, groupB, lowestProviders -> StatusPresentation in
                 // Use the emitted tuple values directly because `@Published`
                 // fires during `willSet`, before `self.store.*` holds the new value.
                 let (snapshots, enabledProviders, mode, pinned) = groupA
@@ -185,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     providerOrder: order,
                     mode: mode,
                     pinnedProvider: pinned,
+                    includedProviders: lowestProviders,
                     metric: metric,
                     showProviderTag: showTag,
                     now: now)

@@ -251,6 +251,17 @@ let mbLowest = MenuBarFormatter.readout(
 check(mbLowest.text == "CL 70%", "menu bar lowest with tag")
 check(mbLowest.remainingPercent == 70, "menu bar lowest remaining")
 
+let mbLowestFiltered = MenuBarFormatter.readout(
+    snapshots: [expiredSnap, codexSnap],
+    enabledProviders: [.claude, .codex],
+    mode: .lowest,
+    pinnedProvider: .claude,
+    includedProviders: [.codex],
+    metric: .remaining,
+    showProviderTag: true,
+    now: expiredNow)
+check(mbLowestFiltered.text == "CX 78%", "menu bar lowest respects includedProviders filter")
+
 let mbPinnedUsed = MenuBarFormatter.readout(
     snapshots: [expiredSnap, codexSnap],
     enabledProviders: [.claude, .codex],

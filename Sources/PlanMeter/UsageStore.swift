@@ -43,6 +43,11 @@ final class UsageStore: ObservableObject {
         didSet { self.saveSettings() }
     }
 
+    /// Subset of providers considered when `menuBarDisplayMode == .lowest`.
+    @Published var menuBarLowestProviders: Set<ProviderID> {
+        didSet { self.saveSettings() }
+    }
+
     @Published var menuBarMetric: MenuBarMetric {
         didSet { self.saveSettings() }
     }
@@ -153,6 +158,7 @@ final class UsageStore: ObservableObject {
     private static let legacyPercentKey = "planmeter.showMenuBarPercent"
     private static let menuBarModeKey = "planmeter.menuBarDisplayMode"
     private static let menuBarPinnedKey = "planmeter.menuBarPinnedProvider"
+    private static let menuBarLowestKey = "planmeter.menuBarLowestProviders"
     private static let menuBarMetricKey = "planmeter.menuBarMetric"
     private static let menuBarTagKey = "planmeter.menuBarShowProviderTag"
     private static let syncCardMetricKey = "planmeter.syncCardMetric"
@@ -197,6 +203,14 @@ final class UsageStore: ObservableObject {
             self.menuBarPinnedProvider = pinned
         } else {
             self.menuBarPinnedProvider = .claude
+        }
+
+        if defaults.object(forKey: Self.menuBarLowestKey) != nil,
+           let rawLowest = defaults.array(forKey: Self.menuBarLowestKey) as? [String]
+        {
+            self.menuBarLowestProviders = Set(rawLowest.compactMap(ProviderID.init(rawValue:)))
+        } else {
+            self.menuBarLowestProviders = Set(ProviderID.allCases)
         }
 
         if let rawMetric = defaults.string(forKey: Self.menuBarMetricKey),
@@ -490,6 +504,7 @@ final class UsageStore: ObservableObject {
             providerOrder: self.providerOrder,
             mode: self.menuBarDisplayMode,
             pinnedProvider: self.menuBarPinnedProvider,
+            includedProviders: self.menuBarLowestProviders,
             metric: self.menuBarMetric,
             showProviderTag: self.menuBarShowProviderTag,
             now: now)
@@ -580,6 +595,7 @@ final class UsageStore: ObservableObject {
         defaults.set(self.refreshMinutes, forKey: Self.refreshKey)
         defaults.set(self.menuBarDisplayMode.rawValue, forKey: Self.menuBarModeKey)
         defaults.set(self.menuBarPinnedProvider.rawValue, forKey: Self.menuBarPinnedKey)
+        defaults.set(self.menuBarLowestProviders.map(\.rawValue), forKey: Self.menuBarLowestKey)
         defaults.set(self.menuBarMetric.rawValue, forKey: Self.menuBarMetricKey)
         defaults.set(self.menuBarShowProviderTag, forKey: Self.menuBarTagKey)
         defaults.set(self.syncCardMetric, forKey: Self.syncCardMetricKey)

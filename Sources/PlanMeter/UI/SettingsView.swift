@@ -131,6 +131,50 @@ struct SettingsView: View {
                             .controlSize(.small)
                         }
 
+                        if self.store.menuBarDisplayMode == .lowest {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(self.t("参与统计的厂商", "Included Providers"))
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 6) {
+                                    ForEach(self.store.providerOrder, id: \.self) { id in
+                                        let enabled = self.store.enabledProviders.contains(id)
+                                        let selected = self.store.menuBarLowestProviders.contains(id) && enabled
+                                        let accent = ProviderStyle.accent(for: id)
+                                        Button(action: {
+                                            guard enabled else { return }
+                                            if self.store.menuBarLowestProviders.contains(id) {
+                                                self.store.menuBarLowestProviders.remove(id)
+                                            } else {
+                                                self.store.menuBarLowestProviders.insert(id)
+                                            }
+                                        }) {
+                                            HStack(spacing: 4) {
+                                                Image(systemName: selected ? "checkmark" : ProviderStyle.symbol(for: id))
+                                                    .font(.system(size: 8.5, weight: .semibold))
+                                                Text(id == .antigravity ? "AG" : id.displayName)
+                                                    .font(.system(size: 10.5, weight: .medium))
+                                                    .lineLimit(1)
+                                            }
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 3.5)
+                                            .background(
+                                                selected ? accent.opacity(0.16) : Color.primary.opacity(0.05),
+                                                in: Capsule())
+                                            .overlay(
+                                                Capsule().strokeBorder(
+                                                    selected ? accent.opacity(0.45) : Color.primary.opacity(0.08),
+                                                    lineWidth: 0.5))
+                                            .foregroundStyle(selected ? accent : .secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .opacity(enabled ? 1 : 0.35)
+                                        .disabled(!enabled)
+                                    }
+                                }
+                            }
+                        }
+
                         if self.store.menuBarDisplayMode == .pinned {
                             HStack {
                                 Text(self.t("指定厂商", "Pinned Provider"))

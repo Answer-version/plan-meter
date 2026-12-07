@@ -286,6 +286,7 @@ public enum MenuBarFormatter {
         providerOrder: [ProviderID] = ProviderID.allCases,
         mode: MenuBarDisplayMode,
         pinnedProvider: ProviderID,
+        includedProviders: Set<ProviderID>? = nil,
         metric: MenuBarMetric,
         showProviderTag: Bool,
         now: Date = Date()) -> MenuBarReadout
@@ -329,7 +330,10 @@ public enum MenuBarFormatter {
             }
 
         case .lowest:
-            target = enabledSnapshots
+            let scopedSnapshots = enabledSnapshots.filter { snap in
+                includedProviders?.contains(snap.id) ?? true
+            }
+            target = scopedSnapshots
                 .compactMap { s -> (ProviderID, Int)? in
                     guard let rem = s.lowestRemainingPercent(now: now) else { return nil }
                     return (s.id, rem)
