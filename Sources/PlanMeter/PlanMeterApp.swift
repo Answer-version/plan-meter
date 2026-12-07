@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var popover: NSPopover!
     private var cancellables = Set<AnyCancellable>()
     private var hasStatusImage = false
+    private var globalClickMonitor: Any?
+    private var resignActiveObserver: NSObjectProtocol?
 
     private struct StatusPresentation: Equatable {
         var readout: MenuBarReadout
@@ -24,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.store.start()
 
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.statusItem.autosaveName = "com.answer.planmeter.statusItem"
         if let button = self.statusItem.button {
             let symbol = self.gaugeImage(remainingPercent: nil)
             self.hasStatusImage = symbol != nil
@@ -74,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        self.stopDismissMonitors()
         self.store.stop()
     }
 
@@ -91,6 +95,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func popoverWillShow(_ notification: Notification) {
         self.launchAtLogin.sync()
         self.store.refreshIfStale()
+        self.startDismissMonitors()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        self.stopDismissMonitors()
+    }
+
+    /// `NSPopover.behavior = .transient` alone often misses clicks in other apps
+    /// for `LSUIElement` accessory apps. Monitor outside clicks and app resign
+    /// while the popover is visible, and remove monitors as soon as it closes.
+    private func startDismissMonitors() {
+        self.stopDismissMonitors()
+
+        self.globalClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown])
+        { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closePopoverIfShown()
+            }
+        }
+
+        self.resignActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification,
+            object: NSApp,
+            queue: .main)
+        { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.closePopoverIfShown()
+            }
+        }
+    }
+
+    private func stopDismissMonitors() {
+        if let monitor = self.globalClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            self.globalClickMonitor = nil
+        }
+        if let observer = self.resignActiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+            self.resignActiveObserver = nil
+        }
+    }
+
+    private func closePopoverIfShown() {
+        guard self.popover.isShown else { return }
+        self.popover.performClose(nil)
     }
 
     // MARK: - Precise Status Item Binding
