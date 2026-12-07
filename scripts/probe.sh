@@ -5,7 +5,7 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 swiftc \
-  "${VFS_FLAGS[@]}" \
+  ${VFS_FLAGS[@]+"${VFS_FLAGS[@]}"} \
   -target "$TARGET" \
   -sdk "$SDK" \
   -framework Security \

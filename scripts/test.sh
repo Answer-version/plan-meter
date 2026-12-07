@@ -6,7 +6,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 echo "→ Compiling smoke tests"
 swiftc \
-  "${VFS_FLAGS[@]}" \
+  ${VFS_FLAGS[@]+"${VFS_FLAGS[@]}"} \
   -target "$TARGET" \
   -sdk "$SDK" \
   -framework Security \

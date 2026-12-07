@@ -26,7 +26,7 @@ fi
 echo "→ Compiling PlanMeter ($ARCH)"
 swiftc \
   -parse-as-library \
-  "${VFS_FLAGS[@]}" \
+  ${VFS_FLAGS[@]+"${VFS_FLAGS[@]}"} \
   "${OPT_FLAGS[@]}" \
   -target "$TARGET" \
   -sdk "$SDK" \
