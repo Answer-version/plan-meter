@@ -8,6 +8,8 @@ struct ProviderCard: View {
     let snapshot: ProviderSnapshot
     let now: Date
     let isRefreshing: Bool
+    var primaryActionTitle: String? = nil
+    var onPrimaryAction: (() -> Void)? = nil
     let onRefresh: () -> Void
 
     @State private var copiedDiagnostic = false
@@ -120,6 +122,11 @@ struct ProviderCard: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 10) {
+                    if let primaryActionTitle, let onPrimaryAction {
+                        Button(primaryActionTitle, action: onPrimaryAction)
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                    }
                     if snapshot.state == .needsLogin || snapshot.state == .error {
                         Button("重新检查", action: self.onRefresh)
                             .buttonStyle(.link)

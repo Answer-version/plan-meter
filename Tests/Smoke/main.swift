@@ -108,6 +108,59 @@ check(geminiWindows.map(\.label) == ["Pro（每日）", "Flash（每日）", "Fl
 check(approx(geminiWindows[0].usedPercent, 60), "Gemini Pro uses lowest bucket")
 check(geminiWindows[0].windowMinutes == 1440, "Gemini daily window")
 
+// MARK: - Gemini App (gemini.google.com/usage)
+
+let geminiWebRaw = """
+)]}'
+[
+  {
+    "data": {
+      "viewer": {
+        "rpcs": {
+          "getUsageInfo": {
+            "subscriptionTier": "TIER1",
+            "pools": [
+              {
+                "poolType": "GXU_FIVE_HOURLY",
+                "percentageUsed": 0.34,
+                "gxu": { "windowRefreshesAt": "2026-12-07T20:30:00Z" }
+              },
+              {
+                "poolType": "GXU_WEEKLY",
+                "percentageUsed": 0.125,
+                "gxu": { "windowRefreshesAt": "2026-12-14T00:00:00Z" }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+]
+"""
+if case let .ok(plan, appWindows) = GeminiAppClient.parseWebUsageResponse(Data(geminiWebRaw.utf8)) {
+    check(plan == "Google AI Pro", "Gemini App tier TIER1 -> Google AI Pro")
+    check(appWindows.count == 2, "Gemini App 2 windows")
+    check(appWindows[0].label == "5 小时窗口" && approx(appWindows[0].usedPercent, 34), "Gemini App 5h")
+    check(appWindows[0].windowMinutes == 300, "Gemini App 5h minutes")
+    check(appWindows[1].label == "每周额度" && approx(appWindows[1].usedPercent, 12.5), "Gemini App weekly")
+    check(appWindows[1].windowMinutes == 10_080, "Gemini App weekly minutes")
+} else {
+    check(false, "Gemini App valid payload should parse as .ok")
+}
+
+let geminiWebNextAccount = """
+)]}'
+[{"data":{"viewer":{"rpcs":{"getUsageInfo":null}}},"errors":[{"path":["viewer","rpcs","getUsageInfo"],"extensions":{"status":{"code":7}}}]}]
+"""
+check(GeminiAppClient.parseWebUsageResponse(Data(geminiWebNextAccount.utf8)) == .tryNextAccount,
+      "Gemini App gRPC code 7 triggers next /u/N account")
+
+check(GeminiAppClient.parseWebUsageResponse(Data("<!doctype html><html></html>".utf8)) == .signedOut,
+      "Gemini App HTML response treated as signedOut")
+check(GeminiWebCredentials.normalizeCookieHeader("Cookie: SID=abc; __Secure-1PSID=xyz\n") == "SID=abc; __Secure-1PSID=xyz",
+      "Gemini manual cookie normalization")
+
 // MARK: - Antigravity
 
 let antigravityJSON: [String: Any] = [

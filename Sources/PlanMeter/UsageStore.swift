@@ -51,6 +51,18 @@ final class UsageStore: ObservableObject {
         didSet { self.saveSettings() }
     }
 
+    @Published var geminiSource: GeminiSource {
+        didSet {
+            self.saveSettings()
+            if oldValue != self.geminiSource {
+                self.lastGood.removeValue(forKey: .gemini)
+                self.snapshots.removeAll { $0.id == .gemini }
+                self.persistCache()
+                self.refresh(provider: .gemini, force: true)
+            }
+        }
+    }
+
     /// User-configurable order of provider cards in the panel.
     @Published var providerOrder: [ProviderID] {
         didSet {
@@ -74,7 +86,18 @@ final class UsageStore: ObservableObject {
     let allProviders: [any UsageProvider] = [
         ClaudeProvider(),
         CodexProvider(),
-        GeminiProvider(),
+        GeminiProvider(
+            sourceProvider: {
+                if let raw = UserDefaults.standard.string(forKey: UsageStore.geminiSourceKey),
+                   let source = GeminiSource(rawValue: raw)
+                {
+                    return source
+                }
+                return .auto
+            },
+            webCookieProvider: {
+                await GeminiWebSession.cookieHeader()
+            }),
         AntigravityProvider(),
     ]
 
@@ -93,6 +116,7 @@ final class UsageStore: ObservableObject {
     private static let menuBarPinnedKey = "planmeter.menuBarPinnedProvider"
     private static let menuBarMetricKey = "planmeter.menuBarMetric"
     private static let menuBarTagKey = "planmeter.menuBarShowProviderTag"
+    nonisolated private static let geminiSourceKey = "planmeter.geminiSource"
     private static let orderKey = "planmeter.providerOrder"
     private static let cacheKey = "planmeter.cachedSnapshots"
 
@@ -139,6 +163,14 @@ final class UsageStore: ObservableObject {
         }
 
         self.menuBarShowProviderTag = defaults.object(forKey: Self.menuBarTagKey) as? Bool ?? true
+
+        if let rawGeminiSource = defaults.string(forKey: Self.geminiSourceKey),
+           let source = GeminiSource(rawValue: rawGeminiSource)
+        {
+            self.geminiSource = source
+        } else {
+            self.geminiSource = .auto
+        }
 
         if let raw = defaults.array(forKey: Self.orderKey) as? [String] {
             self.providerOrder = ProviderOrder.normalized(raw.compactMap(ProviderID.init(rawValue:)))
@@ -436,6 +468,30 @@ final class UsageStore: ObservableObject {
         self.providerOrder = ProviderID.allCases
     }
 
+    func openGeminiLogin() {
+        GeminiLoginWindowController.shared.show { [weak self] in
+            guard let self else { return }
+            self.cooldownUntil.removeValue(forKey: .gemini)
+            self.refresh(provider: .gemini, force: true)
+        }
+    }
+
+    func saveGeminiManualCookie(_ raw: String) {
+        GeminiWebCredentials.saveManualCookie(raw)
+        self.cooldownUntil.removeValue(forKey: .gemini)
+        self.refresh(provider: .gemini, force: true)
+    }
+
+    func clearGeminiWebSession() {
+        Task { @MainActor in
+            await GeminiWebSession.clearSession()
+            self.lastGood.removeValue(forKey: .gemini)
+            self.snapshots.removeAll { $0.id == .gemini }
+            self.persistCache()
+            self.refresh(provider: .gemini, force: true)
+        }
+    }
+
     private func saveSettings() {
         let defaults = UserDefaults.standard
         defaults.set(self.enabledProviders.map(\.rawValue), forKey: Self.enabledKey)
@@ -444,6 +500,7 @@ final class UsageStore: ObservableObject {
         defaults.set(self.menuBarPinnedProvider.rawValue, forKey: Self.menuBarPinnedKey)
         defaults.set(self.menuBarMetric.rawValue, forKey: Self.menuBarMetricKey)
         defaults.set(self.menuBarShowProviderTag, forKey: Self.menuBarTagKey)
+        defaults.set(self.geminiSource.rawValue, forKey: Self.geminiSourceKey)
         defaults.set(self.providerOrder.map(\.rawValue), forKey: Self.orderKey)
     }
 

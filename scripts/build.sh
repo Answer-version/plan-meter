@@ -36,6 +36,7 @@ swiftc \
   -framework Combine \
   -framework ServiceManagement \
   -framework Network \
+  -framework WebKit \
   "${SOURCES[@]}" \
   -o "$BUILD/PlanMeter"
 

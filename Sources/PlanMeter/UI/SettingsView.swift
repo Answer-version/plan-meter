@@ -10,6 +10,10 @@ struct SettingsView: View {
 
     private let intervalOptions = [2, 5, 10, 15, 30]
 
+    @State private var showManualCookie = false
+    @State private var manualCookieInput = ""
+    @State private var geminiConnected = false
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -187,6 +191,80 @@ struct SettingsView: View {
                         }
                     }
 
+                    section("Gemini 额度来源") {
+                        HStack {
+                            Text("数据源")
+                                .font(.system(size: 12))
+                            Spacer()
+                            Picker("", selection: self.$store.geminiSource) {
+                                ForEach(GeminiSource.allCases, id: \.self) { source in
+                                    Text(source.label).tag(source)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 118)
+                            .controlSize(.small)
+                        }
+
+                        if self.store.geminiSource != .cli {
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(self.geminiConnected ? Color(hex: 0x10A37F) : Color.secondary.opacity(0.35))
+                                    .frame(width: 6, height: 6)
+                                Text(self.geminiConnected ? "Gemini App 已连接" : "Gemini App 未登录")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button(self.geminiConnected ? "重新登录" : "登录 Gemini App") {
+                                    self.store.openGeminiLogin()
+                                }
+                                .controlSize(.small)
+
+                                if self.geminiConnected {
+                                    Button("清除") {
+                                        self.store.clearGeminiWebSession()
+                                        self.geminiConnected = false
+                                    }
+                                    .buttonStyle(.link)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            DisclosureGroup("手动粘贴 Cookie（可选）", isExpanded: self.$showManualCookie) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("在浏览器打开 gemini.google.com/usage 后，从开发者工具复制 Request Header 里的 Cookie 值：")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(.tertiary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    SecureField("粘贴 Cookie 内容…", text: self.$manualCookieInput)
+                                        .textFieldStyle(.roundedBorder)
+                                        .controlSize(.small)
+                                    HStack {
+                                        Spacer()
+                                        Button("保存并读取") {
+                                            let value = self.manualCookieInput
+                                            self.manualCookieInput = ""
+                                            self.store.saveGeminiManualCookie(value)
+                                            self.geminiConnected = !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                            self.showManualCookie = false
+                                        }
+                                        .controlSize(.small)
+                                        .disabled(self.manualCookieInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    }
+                                }
+                                .padding(.top, 4)
+                            }
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                        } else {
+                            Text("Gemini CLI 模式读取 ~/.gemini/oauth_creds.json 的每日额度（不支持 API Key）。")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.tertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
                     section("常规与刷新") {
                         Toggle(isOn: self.launchAtLoginBinding) {
                             Text("登录 macOS 时自动启动")
@@ -234,6 +312,9 @@ struct SettingsView: View {
         }
         .onAppear {
             self.launchAtLogin.sync()
+            Task { @MainActor in
+                self.geminiConnected = await GeminiWebSession.hasActiveSession()
+            }
         }
     }
 

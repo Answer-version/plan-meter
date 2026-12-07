@@ -143,10 +143,19 @@ struct PopoverView: View {
                     ForEach(self.store.providerOrder, id: \.self) { id in
                         if self.store.enabledProviders.contains(id) {
                             if let snapshot = self.store.snapshots.first(where: { $0.id == id }) {
+                                let needsGeminiWebLogin = id == .gemini
+                                    && self.store.geminiSource != .cli
+                                    && (snapshot.state == .needsLogin
+                                        || (snapshot.errorDetail?.contains("google.com/sorry") ?? false))
                                 ProviderCard(
                                     snapshot: snapshot,
                                     now: now,
-                                    isRefreshing: self.store.isRefreshing(id))
+                                    isRefreshing: self.store.isRefreshing(id),
+                                    primaryActionTitle: needsGeminiWebLogin ? "登录 Gemini App" : nil,
+                                    onPrimaryAction: needsGeminiWebLogin ? {
+                                        self.onClosePopover?()
+                                        self.store.openGeminiLogin()
+                                    } : nil)
                                 {
                                     self.store.refresh(provider: id, force: true)
                                 }

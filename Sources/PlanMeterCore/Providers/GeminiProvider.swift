@@ -45,21 +45,71 @@ public struct GeminiCredentials: Sendable {
 public struct GeminiProvider: UsageProvider {
     public let id: ProviderID = .gemini
 
-    public init() {}
+    private let sourceProvider: @Sendable () -> GeminiSource
+    private let webCookieProvider: @Sendable () async -> String?
+
+    public init(
+        sourceProvider: @escaping @Sendable () -> GeminiSource = { .auto },
+        webCookieProvider: @escaping @Sendable () async -> String? = { GeminiWebCredentials.loadFallbackCookie() })
+    {
+        self.sourceProvider = sourceProvider
+        self.webCookieProvider = webCookieProvider
+    }
 
     public func fetch(now: Date) async -> ProviderSnapshot {
+        let source = self.sourceProvider()
+        switch source {
+        case .app:
+            return await self.fetchGeminiApp(now: now)
+        case .cli:
+            return await self.fetchGeminiCLI(now: now)
+        case .auto:
+            if let cookie = await self.webCookieProvider(), !cookie.isEmpty {
+                return await self.fetchGeminiApp(cookie: cookie, now: now)
+            }
+            if GeminiCredentials.authTypeIsSupported(), GeminiCredentials.load() != nil {
+                return await self.fetchGeminiCLI(now: now)
+            }
+            return failureSnapshot(
+                id: self.id,
+                state: .needsLogin,
+                message: "尚未连接 Gemini App。点击下方「登录 Gemini App」登录 Google 账号即可查看 5 小时与每周额度。",
+                now: now)
+        }
+    }
+
+    // MARK: - Gemini App (gemini.google.com/usage)
+
+    private func fetchGeminiApp(now: Date) async -> ProviderSnapshot {
+        guard let cookie = await self.webCookieProvider(), !cookie.isEmpty else {
+            return failureSnapshot(
+                id: self.id,
+                state: .needsLogin,
+                message: "尚未登录 Gemini App。点击下方「登录 Gemini App」或粘贴 Cookie 即可读取额度。",
+                now: now)
+        }
+        return await self.fetchGeminiApp(cookie: cookie, now: now)
+    }
+
+    private func fetchGeminiApp(cookie: String, now: Date) async -> ProviderSnapshot {
+        await GeminiAppClient.fetch(cookie: cookie, now: now)
+    }
+
+    // MARK: - Gemini CLI (cloudcode-pa OAuth)
+
+    private func fetchGeminiCLI(now: Date) async -> ProviderSnapshot {
         guard GeminiCredentials.authTypeIsSupported() else {
             return failureSnapshot(
                 id: self.id,
                 state: .unsupported,
-                message: "Gemini CLI 当前使用 API Key / Vertex AI，无法读取订阅套餐额度。切换到 Google 账号登录即可。",
+                message: "Gemini CLI 当前使用 API Key / Vertex AI，无法读取订阅套餐额度。切换到 Gemini App 或 Google 账号登录即可。",
                 now: now)
         }
         guard var credentials = GeminiCredentials.load() else {
             return failureSnapshot(
                 id: self.id,
                 state: .needsLogin,
-                message: "未找到 Gemini CLI 登录凭据。\(loginHint(for: self.id))。",
+                message: "未找到 Gemini CLI 登录凭据。运行 gemini 并选择 Google 账号登录。",
                 now: now)
         }
 

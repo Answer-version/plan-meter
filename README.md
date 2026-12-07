@@ -64,7 +64,7 @@ PlanMeter 不需要单独登录账号，直接复用本机已安装的各厂商 
 |---|---|---|---|
 | **Claude** | `~/.claude/.credentials.json` 或 Keychain `Claude Code-credentials` | `api.anthropic.com/api/oauth/usage` | `subscriptionType` / `rateLimitTier` |
 | **Codex** | `~/.codex/auth.json`（支持 `CODEX_HOME`） | `chatgpt.com/backend-api/wham/usage`，失败回退本机 `codex app-server` | JWT `chatgpt_plan_type` / 接口 `plan_type` |
-| **Gemini** | `~/.gemini/oauth_creds.json` | `cloudcode-pa.googleapis.com/v1internal:loadCodeAssist` + `retrieveUserQuota` | `paidTier.name` / `currentTier.id` |
+| **Gemini** | **Gemini App**：内置 WebKit 登录 `gemini.google.com/usage`（或手动 Cookie）<br>**Gemini CLI**：`~/.gemini/oauth_creds.json` | **Gemini App**：`gemini.google.com/_/BardChatUi/graphql/.../executeQuery`<br>**Gemini CLI**：`cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota` | `subscriptionTier` / `paidTier.name` |
 | **Antigravity** | Keychain `gemini` / `antigravity` | `cloudcode-pa.googleapis.com/v1internal:loadCodeAssist` + `daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` | `paidTier.name` / `currentTier.id` |
 
 ### 隐私与安全说明
@@ -133,7 +133,9 @@ scripts/                编译、测试、安装、图标生成脚本
 
 - 各厂商额度接口均属于内部接口，字段与限流策略可能随版本变动；解析失败时会如实提示错误并支持复制诊断信息，不会伪造数据。
 - **Claude** 令牌过期后不会主动轮换 refresh token（避免干扰 Claude Code 自身会话），重新打开 Claude Code 登录即可。
-- **Gemini** 需要 Google 账号 OAuth 登录模式；API Key / Vertex AI 模式无法查询订阅额度。刷新令牌时会自动从本机已安装的 `gemini-cli` 读取 OAuth 客户端，也可通过 `GEMINI_OAUTH_CLIENT_ID` / `GEMINI_OAUTH_CLIENT_SECRET` 或 `~/Library/Application Support/PlanMeter/gemini-oauth-client.json` 指定。
+- **Gemini** 支持两种数据源（设置页可切换「自动 / Gemini App / Gemini CLI」）：
+  - **Gemini App**（推荐，与 macOS `Gemini.app` 及网页版共用 5 小时 + 每周额度）：点击卡片或设置页里的「登录 Gemini App」在内置窗口完成 Google 登录即可，Cookie 仅保存在本机 WebKit 私有存储中（不读取其他浏览器钥匙串），也支持手动粘贴 Cookie。
+  - **Gemini CLI**：读取 `~/.gemini/oauth_creds.json` 的每日额度（不支持 API Key / Vertex AI）。刷新令牌时会自动从本机已安装的 `gemini-cli` 读取 OAuth 客户端，也可通过 `GEMINI_OAUTH_CLIENT_ID` / `GEMINI_OAUTH_CLIENT_SECRET` 或 `~/Library/Application Support/PlanMeter/gemini-oauth-client.json` 指定。
 - **Antigravity** 刷新令牌时优先从本机已安装的 `Antigravity.app` 分块探测客户端并缓存至 `~/Library/Application Support/PlanMeter/antigravity-oauth-client.json`（权限 `0600`），也支持环境变量覆盖。
 
 ---

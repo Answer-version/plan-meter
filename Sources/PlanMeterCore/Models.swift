@@ -32,7 +32,7 @@ public enum ProviderID: String, CaseIterable, Codable, Sendable {
         case .codex:
             return "运行 codex 并完成 ChatGPT 登录"
         case .gemini:
-            return "运行 gemini 并选择 Google 账号登录"
+            return "登录 Gemini App（gemini.google.com）或运行 gemini 完成 Google 登录"
         case .antigravity:
             return "打开 Antigravity 完成 Google 登录"
         }
@@ -204,6 +204,20 @@ public struct ProviderSnapshot: Identifiable, Codable, Equatable, Sendable {
             return nil
         }
         return summaryWindows.map(\.usedPercent).max()
+    }
+}
+
+public enum GeminiSource: String, CaseIterable, Codable, Sendable {
+    case auto
+    case app
+    case cli
+
+    public var label: String {
+        switch self {
+        case .auto: return "自动"
+        case .app: return "Gemini App"
+        case .cli: return "Gemini CLI"
+        }
     }
 }
 
