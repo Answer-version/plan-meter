@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run smoke tests
+        run: make test
+
+      - name: Build PlanMeter.app
+        run: make build
+
+      - name: Verify bundle structure
+        run: |
+          test -x build/PlanMeter.app/Contents/MacOS/PlanMeter
+          test -f build/PlanMeter.app/Contents/Info.plist

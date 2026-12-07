@@ -51,6 +51,31 @@ final class UsageStore: ObservableObject {
         didSet { self.saveSettings() }
     }
 
+    @Published var syncCardMetric: Bool {
+        didSet { self.saveSettings() }
+    }
+
+    @Published var compactMode: Bool {
+        didSet { self.saveSettings() }
+    }
+
+    @Published var globalHotKeyEnabled: Bool {
+        didSet { self.saveSettings() }
+    }
+
+    @Published var alertsEnabled: Bool {
+        didSet {
+            self.saveSettings()
+            if self.alertsEnabled {
+                self.notifier.requestAuthorizationIfNeeded()
+            }
+        }
+    }
+
+    @Published var alertThresholdPercent: Int {
+        didSet { self.saveSettings() }
+    }
+
     @Published var geminiSource: GeminiSource {
         didSet {
             self.saveSettings()
@@ -101,7 +126,10 @@ final class UsageStore: ObservableObject {
         AntigravityProvider(),
     ]
 
+    let notifier = QuotaNotifier()
+
     private var lastGood: [ProviderID: ProviderSnapshot] = [:]
+    private var notifiedAlertKeys: Set<String> = []
     private var providerTasks: [ProviderID: Task<Void, Never>] = [:]
     private var schedulerTask: Task<Void, Never>?
     private var nextRefreshAt: Date?
@@ -116,6 +144,11 @@ final class UsageStore: ObservableObject {
     private static let menuBarPinnedKey = "planmeter.menuBarPinnedProvider"
     private static let menuBarMetricKey = "planmeter.menuBarMetric"
     private static let menuBarTagKey = "planmeter.menuBarShowProviderTag"
+    private static let syncCardMetricKey = "planmeter.syncCardMetric"
+    private static let compactModeKey = "planmeter.compactMode"
+    private static let globalHotKeyKey = "planmeter.globalHotKeyEnabled"
+    private static let alertsEnabledKey = "planmeter.alertsEnabled"
+    private static let alertThresholdKey = "planmeter.alertThresholdPercent"
     nonisolated private static let geminiSourceKey = "planmeter.geminiSource"
     private static let orderKey = "planmeter.providerOrder"
     private static let cacheKey = "planmeter.cachedSnapshots"
@@ -163,6 +196,12 @@ final class UsageStore: ObservableObject {
         }
 
         self.menuBarShowProviderTag = defaults.object(forKey: Self.menuBarTagKey) as? Bool ?? true
+        self.syncCardMetric = defaults.object(forKey: Self.syncCardMetricKey) as? Bool ?? false
+        self.compactMode = defaults.object(forKey: Self.compactModeKey) as? Bool ?? false
+        self.globalHotKeyEnabled = defaults.object(forKey: Self.globalHotKeyKey) as? Bool ?? true
+        self.alertsEnabled = defaults.object(forKey: Self.alertsEnabledKey) as? Bool ?? false
+        let savedThreshold = defaults.integer(forKey: Self.alertThresholdKey)
+        self.alertThresholdPercent = savedThreshold >= 50 ? savedThreshold : 85
 
         if let rawGeminiSource = defaults.string(forKey: Self.geminiSourceKey),
            let source = GeminiSource(rawValue: rawGeminiSource)
@@ -375,9 +414,19 @@ final class UsageStore: ObservableObject {
             self.cooldownUntil.removeValue(forKey: fresh.id)
         }
 
+        let previousGood = self.lastGood[fresh.id]
+
         switch fresh.state {
         case .ok:
             result.warning = nil
+            if self.alertsEnabled {
+                let events = QuotaAlertEvaluator.evaluate(
+                    previous: previousGood,
+                    current: result,
+                    thresholdPercent: self.alertThresholdPercent,
+                    alreadyNotifiedKeys: &self.notifiedAlertKeys)
+                self.notifier.post(events)
+            }
             self.lastGood[fresh.id] = result
         case .needsLogin, .unsupported:
             // Auth is explicitly missing/expired or unsupported: do not mask it
@@ -412,6 +461,7 @@ final class UsageStore: ObservableObject {
         MenuBarFormatter.readout(
             snapshots: self.snapshots,
             enabledProviders: self.enabledProviders,
+            providerOrder: self.providerOrder,
             mode: self.menuBarDisplayMode,
             pinnedProvider: self.menuBarPinnedProvider,
             metric: self.menuBarMetric,
@@ -500,6 +550,11 @@ final class UsageStore: ObservableObject {
         defaults.set(self.menuBarPinnedProvider.rawValue, forKey: Self.menuBarPinnedKey)
         defaults.set(self.menuBarMetric.rawValue, forKey: Self.menuBarMetricKey)
         defaults.set(self.menuBarShowProviderTag, forKey: Self.menuBarTagKey)
+        defaults.set(self.syncCardMetric, forKey: Self.syncCardMetricKey)
+        defaults.set(self.compactMode, forKey: Self.compactModeKey)
+        defaults.set(self.globalHotKeyEnabled, forKey: Self.globalHotKeyKey)
+        defaults.set(self.alertsEnabled, forKey: Self.alertsEnabledKey)
+        defaults.set(self.alertThresholdPercent, forKey: Self.alertThresholdKey)
         defaults.set(self.geminiSource.rawValue, forKey: Self.geminiSourceKey)
         defaults.set(self.providerOrder.map(\.rawValue), forKey: Self.orderKey)
     }

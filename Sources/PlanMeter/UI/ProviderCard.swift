@@ -8,6 +8,8 @@ struct ProviderCard: View {
     let snapshot: ProviderSnapshot
     let now: Date
     let isRefreshing: Bool
+    var compact: Bool = false
+    var metric: MenuBarMetric = .used
     var primaryActionTitle: String? = nil
     var onPrimaryAction: (() -> Void)? = nil
     let onRefresh: () -> Void
@@ -19,13 +21,18 @@ struct ProviderCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: self.compact ? 8 : 11) {
             header
 
             if snapshot.state == .ok, !snapshot.windows.isEmpty {
-                VStack(alignment: .leading, spacing: 13) {
+                VStack(alignment: .leading, spacing: self.compact ? 8 : 13) {
                     ForEach(snapshot.windows) { window in
-                        WindowRow(window: window, now: now, accent: accent)
+                        WindowRow(
+                            window: window,
+                            now: now,
+                            accent: accent,
+                            compact: self.compact,
+                            metric: self.metric)
                     }
                 }
             } else {
@@ -48,7 +55,7 @@ struct ProviderCard: View {
                 .foregroundStyle(ProviderStyle.stateColor(.needsLogin))
             }
         }
-        .padding(12)
+        .padding(self.compact ? 9 : 12)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color.primary.opacity(0.035)))
@@ -69,7 +76,7 @@ struct ProviderCard: View {
                         PlanBadge(text: plan, accent: accent)
                     }
                 }
-                if let account = snapshot.account, !account.isEmpty {
+                if !self.compact, let account = snapshot.account, !account.isEmpty {
                     HStack(spacing: 3) {
                         Image(systemName: "person.crop.circle")
                             .font(.system(size: 8.5))
@@ -179,9 +186,20 @@ private struct WindowRow: View {
     let window: QuotaWindow
     let now: Date
     let accent: Color
+    let compact: Bool
+    let metric: MenuBarMetric
 
     private var barColor: Color {
         ProviderStyle.barColor(used: window.usedFraction, accent: accent)
+    }
+
+    private var metricLabel: String {
+        switch self.metric {
+        case .used:
+            return "\(Format.percent(window.usedPercent)) 已用"
+        case .remaining:
+            return "\(Format.percent(max(0, 100 - window.usedPercent))) 剩余"
+        }
     }
 
     private var resetLabel: String {
@@ -198,14 +216,14 @@ private struct WindowRow: View {
         let elapsed = window.elapsedFraction(now: now)
         let pace = Format.paceStatus(usedFraction: window.usedFraction, elapsedFraction: elapsed)
 
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: self.compact ? 3.5 : 5) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(window.label)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: self.compact ? 11 : 11.5, weight: .medium))
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                Text("\(Format.percent(window.usedPercent)) 已用")
-                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                Text(self.metricLabel)
+                    .font(.system(size: self.compact ? 11 : 11.5, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(window.usedFraction >= 0.75 ? barColor : .primary)
             }
@@ -240,7 +258,7 @@ private struct WindowRow: View {
                 }
             }
 
-            if let note = window.note, !note.isEmpty {
+            if !self.compact, let note = window.note, !note.isEmpty {
                 Text(note)
                     .font(.system(size: 9.5))
                     .foregroundStyle(.tertiary)

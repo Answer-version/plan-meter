@@ -96,6 +96,19 @@ struct PopoverView: View {
 
             Spacer()
 
+            Button(action: {
+                withAnimation(.easeOut(duration: 0.15)) {
+                    self.store.compactMode.toggle()
+                }
+            }) {
+                Image(systemName: self.store.compactMode ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
+                    .font(.system(size: 11, weight: .medium))
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(self.store.compactMode ? "切换到标准视图" : "切换到紧凑视图")
+
             if self.store.isRefreshing {
                 ProgressView()
                     .controlSize(.small)
@@ -151,6 +164,8 @@ struct PopoverView: View {
                                     snapshot: snapshot,
                                     now: now,
                                     isRefreshing: self.store.isRefreshing(id),
+                                    compact: self.store.compactMode,
+                                    metric: self.store.syncCardMetric ? self.store.menuBarMetric : .used,
                                     primaryActionTitle: needsGeminiWebLogin ? "登录 Gemini App" : nil,
                                     onPrimaryAction: needsGeminiWebLogin ? {
                                         self.onClosePopover?()

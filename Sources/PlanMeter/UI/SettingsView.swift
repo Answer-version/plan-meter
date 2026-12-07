@@ -9,6 +9,7 @@ struct SettingsView: View {
     let onClose: () -> Void
 
     private let intervalOptions = [2, 5, 10, 15, 30]
+    private let alertThresholdOptions = [80, 85, 90, 95]
 
     @State private var showManualCookie = false
     @State private var manualCookieInput = ""
@@ -142,7 +143,7 @@ struct SettingsView: View {
                             }
                         }
 
-                        if self.store.menuBarDisplayMode != .iconOnly {
+                        if self.store.menuBarDisplayMode != .iconOnly && self.store.menuBarDisplayMode != .miniBars {
                             HStack {
                                 Text("百分比口径")
                                     .font(.system(size: 12))
@@ -164,6 +165,13 @@ struct SettingsView: View {
                             }
                             .toggleStyle(.switch)
                             .controlSize(.mini)
+
+                            Toggle(isOn: self.$store.syncCardMetric) {
+                                Text("面板卡片同步使用该口径")
+                                    .font(.system(size: 12))
+                            }
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
                         }
 
                         Divider().opacity(0.35)
@@ -172,22 +180,7 @@ struct SettingsView: View {
                                 .font(.system(size: 10))
                                 .foregroundStyle(.tertiary)
                             Spacer()
-                            HStack(spacing: 4) {
-                                Image(systemName: "gauge.with.dots.needle.50percent")
-                                    .font(.system(size: 10))
-                                if let text = self.store.menuBarReadout().text {
-                                    Text(text)
-                                        .font(.system(size: 10.5, weight: .medium))
-                                        .monospacedDigit()
-                                } else {
-                                    Text("仅图标")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2.5)
-                            .background(Color.primary.opacity(0.06), in: Capsule())
+                            self.menuBarPreviewCapsule
                         }
                     }
 
@@ -265,6 +258,37 @@ struct SettingsView: View {
                         }
                     }
 
+                    section("通知提醒") {
+                        Toggle(isOn: self.$store.alertsEnabled) {
+                            Text("额度预警与重置回血通知")
+                                .font(.system(size: 12))
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                        if self.store.alertsEnabled {
+                            HStack {
+                                Text("预警阈值")
+                                    .font(.system(size: 12))
+                                Spacer()
+                                Picker("", selection: self.$store.alertThresholdPercent) {
+                                    ForEach(self.alertThresholdOptions, id: \.self) { pct in
+                                        Text("已用 \(pct)%").tag(pct)
+                                    }
+                                }
+                                .labelsHidden()
+                                .frame(width: 104)
+                                .controlSize(.small)
+                            }
+                            if let hint = self.store.notifier.authorizationHint {
+                                Text(hint)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(ProviderStyle.stateColor(.needsLogin))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+
                     section("常规与刷新") {
                         Toggle(isOn: self.launchAtLoginBinding) {
                             Text("登录 macOS 时自动启动")
@@ -279,6 +303,20 @@ struct SettingsView: View {
                                 .foregroundStyle(ProviderStyle.stateColor(.needsLogin))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+
+                        Toggle(isOn: self.$store.globalHotKeyEnabled) {
+                            Text("全局快捷键 ⌥⌘P 呼出/收起面板")
+                                .font(.system(size: 12))
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                        Toggle(isOn: self.$store.compactMode) {
+                            Text("面板紧凑模式")
+                                .font(.system(size: 12))
+                        }
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
 
                         Divider().opacity(0.35)
 
@@ -299,6 +337,14 @@ struct SettingsView: View {
 
                     section("关于") {
                         VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("PlanMeter v\(Self.appVersion)")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                Link("GitHub 仓库", destination: URL(string: "https://github.com/Answer-version/plan-meter")!)
+                                    .font(.system(size: 10.5))
+                            }
                             Text("PlanMeter 直接读取本机的登录凭据，向各厂商自己的账户接口查询套餐额度。令牌仅在内存中使用，不会上传到任何第三方服务。")
                             Text("凭据优先通过系统 security 工具读取，通常不会弹窗；若弹出授权框请点“始终允许”。")
                         }
@@ -316,6 +362,35 @@ struct SettingsView: View {
                 self.geminiConnected = await GeminiWebSession.hasActiveSession()
             }
         }
+    }
+
+    private static var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
+    }
+
+    @ViewBuilder
+    private var menuBarPreviewCapsule: some View {
+        let readout = self.store.menuBarReadout()
+        HStack(spacing: 4) {
+            if !readout.miniBars.isEmpty {
+                Image(nsImage: MenuBarIconRenderer.miniBarsImage(samples: readout.miniBars))
+            } else {
+                Image(systemName: "gauge.with.dots.needle.50percent")
+                    .font(.system(size: 10))
+                if let text = readout.text {
+                    Text(text)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                } else {
+                    Text("仅图标")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2.5)
+        .background(Color.primary.opacity(0.06), in: Capsule())
     }
 
     private var launchAtLoginBinding: Binding<Bool> {

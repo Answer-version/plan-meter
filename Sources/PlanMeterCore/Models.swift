@@ -224,14 +224,27 @@ public enum GeminiSource: String, CaseIterable, Codable, Sendable {
 public enum MenuBarDisplayMode: String, CaseIterable, Codable, Sendable {
     case lowest
     case pinned
+    case miniBars
     case iconOnly
 
     public var label: String {
         switch self {
         case .lowest: return "最低剩余"
         case .pinned: return "指定厂商"
+        case .miniBars: return "迷你水位图"
         case .iconOnly: return "仅图标"
         }
+    }
+}
+
+public struct MiniBarSample: Equatable, Sendable {
+    public var id: ProviderID
+    /// 0...1 remaining fraction, nil when unavailable/error.
+    public var remainingFraction: Double?
+
+    public init(id: ProviderID, remainingFraction: Double?) {
+        self.id = id
+        self.remainingFraction = remainingFraction
     }
 }
 
@@ -251,11 +264,18 @@ public struct MenuBarReadout: Equatable, Sendable {
     public var text: String?
     public var remainingPercent: Int?
     public var hasIssue: Bool
+    public var miniBars: [MiniBarSample]
 
-    public init(text: String?, remainingPercent: Int?, hasIssue: Bool) {
+    public init(
+        text: String?,
+        remainingPercent: Int?,
+        hasIssue: Bool,
+        miniBars: [MiniBarSample] = [])
+    {
         self.text = text
         self.remainingPercent = remainingPercent
         self.hasIssue = hasIssue
+        self.miniBars = miniBars
     }
 }
 
@@ -263,6 +283,7 @@ public enum MenuBarFormatter {
     public static func readout(
         snapshots: [ProviderSnapshot],
         enabledProviders: Set<ProviderID>,
+        providerOrder: [ProviderID] = ProviderID.allCases,
         mode: MenuBarDisplayMode,
         pinnedProvider: ProviderID,
         metric: MenuBarMetric,
@@ -272,16 +293,31 @@ public enum MenuBarFormatter {
         let enabledSnapshots = snapshots.filter { enabledProviders.contains($0.id) }
         let hasIssue = enabledSnapshots.contains { $0.state != .ok || $0.warning != nil }
 
+        let bars: [MiniBarSample] = providerOrder
+            .filter { enabledProviders.contains($0) }
+            .map { id in
+                let rem = enabledSnapshots
+                    .first(where: { $0.id == id })?
+                    .lowestRemainingPercent(now: now)
+                return MiniBarSample(
+                    id: id,
+                    remainingFraction: rem.map { Double($0) / 100.0 })
+            }
+
         let target: (id: ProviderID, remaining: Int)?
         switch mode {
-        case .iconOnly:
+        case .iconOnly, .miniBars:
             let lowest = enabledSnapshots
                 .compactMap { s -> (ProviderID, Int)? in
                     guard let rem = s.lowestRemainingPercent(now: now) else { return nil }
                     return (s.id, rem)
                 }
                 .min { $0.1 < $1.1 }
-            return MenuBarReadout(text: nil, remainingPercent: lowest?.1, hasIssue: hasIssue)
+            return MenuBarReadout(
+                text: nil,
+                remainingPercent: lowest?.1,
+                hasIssue: hasIssue,
+                miniBars: mode == .miniBars ? bars : [])
 
         case .pinned:
             if let snap = enabledSnapshots.first(where: { $0.id == pinnedProvider }),
@@ -313,6 +349,114 @@ public enum MenuBarFormatter {
 
         let text = showProviderTag ? "\(target.id.shortTag) \(value)%" : "\(value)%"
         return MenuBarReadout(text: text, remainingPercent: target.remaining, hasIssue: hasIssue)
+    }
+}
+
+/// Pure alert transition evaluator (kept in Core so it is unit-tested).
+public struct QuotaAlertEvent: Equatable, Sendable {
+    public enum Kind: String, Equatable, Sendable {
+        case highUsage
+        case resetRecovered
+    }
+
+    public var id: String
+    public var providerID: ProviderID
+    public var providerName: String
+    public var windowLabel: String
+    public var usedPercent: Int
+    public var kind: Kind
+
+    public init(
+        id: String,
+        providerID: ProviderID,
+        providerName: String,
+        windowLabel: String,
+        usedPercent: Int,
+        kind: Kind)
+    {
+        self.id = id
+        self.providerID = providerID
+        self.providerName = providerName
+        self.windowLabel = windowLabel
+        self.usedPercent = usedPercent
+        self.kind = kind
+    }
+
+    public var title: String {
+        switch self.kind {
+        case .highUsage:
+            return "\(self.providerName) 额度预警"
+        case .resetRecovered:
+            return "\(self.providerName) 额度已重置"
+        }
+    }
+
+    public var body: String {
+        switch self.kind {
+        case .highUsage:
+            let rem = max(0, 100 - self.usedPercent)
+            return "\(self.windowLabel) 已用 \(self.usedPercent)%（仅剩 \(rem)%）"
+        case .resetRecovered:
+            return "\(self.windowLabel) 已重置，当前剩余 \(max(0, 100 - self.usedPercent))%"
+        }
+    }
+}
+
+public enum QuotaAlertEvaluator {
+    /// Compares a provider's previous and newly fetched `.ok` snapshots and returns
+    /// deduplicated alert events for threshold crossings and post-exhaustion resets.
+    public static func evaluate(
+        previous: ProviderSnapshot?,
+        current: ProviderSnapshot,
+        thresholdPercent: Int,
+        alreadyNotifiedKeys: inout Set<String>) -> [QuotaAlertEvent]
+    {
+        guard current.state == .ok else { return [] }
+        let threshold = Double(min(max(thresholdPercent, 50), 99))
+        var events: [QuotaAlertEvent] = []
+
+        for window in current.windows where window.countsTowardSummary {
+            let cycleTag = window.resetsAt.map { String(Int($0.timeIntervalSince1970 / 60)) } ?? "none"
+            let prevWindow = previous?.windows.first(where: { $0.id == window.id })
+
+            // 1. Threshold crossing (or first observed high usage on a fresh live fetch
+            // after we have a previous baseline for this provider).
+            let warnKey = "warn:\(current.id.rawValue):\(window.id):\(cycleTag):\(thresholdPercent)"
+            if window.usedPercent >= threshold,
+               let prevWindow,
+               prevWindow.usedPercent < threshold,
+               alreadyNotifiedKeys.insert(warnKey).inserted
+            {
+                events.append(QuotaAlertEvent(
+                    id: warnKey,
+                    providerID: current.id,
+                    providerName: current.name,
+                    windowLabel: window.label,
+                    usedPercent: Int(window.usedPercent.rounded()),
+                    kind: .highUsage))
+            }
+
+            // 2. Reset recovery: window was heavily used (>= 80%) and just reset
+            // to low usage (<= 15%) with a significant drop (>= 50%).
+            if let prevWindow,
+               prevWindow.usedPercent >= 80,
+               window.usedPercent <= 15,
+               (prevWindow.usedPercent - window.usedPercent) >= 50
+            {
+                let resetKey = "reset:\(current.id.rawValue):\(window.id):\(cycleTag)"
+                if alreadyNotifiedKeys.insert(resetKey).inserted {
+                    events.append(QuotaAlertEvent(
+                        id: resetKey,
+                        providerID: current.id,
+                        providerName: current.name,
+                        windowLabel: window.label,
+                        usedPercent: Int(window.usedPercent.rounded()),
+                        kind: .resetRecovered))
+                }
+            }
+        }
+
+        return events
     }
 }
 

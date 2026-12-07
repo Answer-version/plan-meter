@@ -270,6 +270,57 @@ let mbIconOnly = MenuBarFormatter.readout(
     now: expiredNow)
 check(mbIconOnly.text == nil && mbIconOnly.remainingPercent == 70, "menu bar icon only keeps gauge level")
 
+let mbMiniBars = MenuBarFormatter.readout(
+    snapshots: [expiredSnap, codexSnap],
+    enabledProviders: [.claude, .codex],
+    providerOrder: [.codex, .claude],
+    mode: .miniBars,
+    pinnedProvider: .claude,
+    metric: .remaining,
+    showProviderTag: true,
+    now: expiredNow)
+check(mbMiniBars.text == nil && mbMiniBars.miniBars.count == 2, "mini bars count matches enabled providers")
+check(mbMiniBars.miniBars[0].id == .codex && approx(mbMiniBars.miniBars[0].remainingFraction ?? -1, 0.78),
+      "mini bars respect providerOrder")
+
+// MARK: - Quota alert evaluator
+
+var notifiedKeys = Set<String>()
+let resetCycleA = Date(timeIntervalSince1970: 1_800_010_000)
+let resetCycleB = Date(timeIntervalSince1970: 1_800_028_000)
+let beforeAlert = ProviderSnapshot(
+    id: .claude,
+    state: .ok,
+    windows: [QuotaWindow(id: "5h", label: "5 小时窗口", usedPercent: 72, resetsAt: resetCycleA)])
+let crossedAlert = ProviderSnapshot(
+    id: .claude,
+    state: .ok,
+    windows: [QuotaWindow(id: "5h", label: "5 小时窗口", usedPercent: 88, resetsAt: resetCycleA)])
+let alertEvents1 = QuotaAlertEvaluator.evaluate(
+    previous: beforeAlert,
+    current: crossedAlert,
+    thresholdPercent: 85,
+    alreadyNotifiedKeys: &notifiedKeys)
+check(alertEvents1.count == 1 && alertEvents1[0].kind == .highUsage, "alert fires on threshold crossing")
+
+let alertEventsDup = QuotaAlertEvaluator.evaluate(
+    previous: beforeAlert,
+    current: crossedAlert,
+    thresholdPercent: 85,
+    alreadyNotifiedKeys: &notifiedKeys)
+check(alertEventsDup.isEmpty, "alert deduplicates within same reset cycle")
+
+let recoveredSnap = ProviderSnapshot(
+    id: .claude,
+    state: .ok,
+    windows: [QuotaWindow(id: "5h", label: "5 小时窗口", usedPercent: 5, resetsAt: resetCycleB)])
+let alertEventsReset = QuotaAlertEvaluator.evaluate(
+    previous: crossedAlert,
+    current: recoveredSnap,
+    thresholdPercent: 85,
+    alreadyNotifiedKeys: &notifiedKeys)
+check(alertEventsReset.count == 1 && alertEventsReset[0].kind == .resetRecovered, "alert fires on reset recovery")
+
 check(Format.paceStatus(usedFraction: 0.72, elapsedFraction: 0.50) == Format.PaceStatus(text: "偏快 +22%", isFast: true),
       "pace fast")
 check(Format.paceStatus(usedFraction: 0.30, elapsedFraction: 0.50) == Format.PaceStatus(text: "富余 20%", isFast: false),

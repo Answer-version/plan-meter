@@ -37,6 +37,8 @@ swiftc \
   -framework ServiceManagement \
   -framework Network \
   -framework WebKit \
+  -framework Carbon \
+  -framework UserNotifications \
   "${SOURCES[@]}" \
   -o "$BUILD/PlanMeter"
 

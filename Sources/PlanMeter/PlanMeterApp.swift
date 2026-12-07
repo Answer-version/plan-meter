@@ -9,6 +9,7 @@ import PlanMeterCore
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let store = UsageStore()
     private let launchAtLogin = LaunchAtLoginController()
+    private let hotKeyManager = GlobalHotKeyManager()
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var cancellables = Set<AnyCancellable>()
@@ -58,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.popover.contentViewController = NSHostingController(rootView: rootView)
 
         self.bindStatusItem()
+        self.bindGlobalHotKey()
         self.diagnoseStatusItemIfRequested()
 
         // A cold launch by the user should visibly show the panel; login items
@@ -78,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         self.stopDismissMonitors()
+        self.hotKeyManager.unregister()
         self.store.stop()
     }
 
@@ -143,6 +146,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         self.popover.performClose(nil)
     }
 
+    private func bindGlobalHotKey() {
+        self.store.$globalHotKeyEnabled
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] enabled in
+                self?.hotKeyManager.setEnabled(enabled) { [weak self] in
+                    self?.togglePopover()
+                }
+            }
+            .store(in: &self.cancellables)
+    }
+
     // MARK: - Precise Status Item Binding
 
     private func bindStatusItem() {
@@ -166,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 let readout = MenuBarFormatter.readout(
                     snapshots: snapshots,
                     enabledProviders: enabledProviders,
+                    providerOrder: order,
                     mode: mode,
                     pinnedProvider: pinned,
                     metric: metric,
@@ -190,15 +206,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func applyStatusPresentation(_ presentation: StatusPresentation) {
         guard let button = self.statusItem.button else { return }
 
-        if let symbol = self.gaugeImage(remainingPercent: presentation.readout.remainingPercent) {
+        if !presentation.readout.miniBars.isEmpty {
             self.hasStatusImage = true
-            button.image = symbol
-        }
-
-        if let text = presentation.readout.text {
-            button.title = " \(text)"
+            button.image = MenuBarIconRenderer.miniBarsImage(samples: presentation.readout.miniBars)
+            button.title = ""
         } else {
-            button.title = self.hasStatusImage ? "" : "PM"
+            if let symbol = self.gaugeImage(remainingPercent: presentation.readout.remainingPercent) {
+                self.hasStatusImage = true
+                button.image = symbol
+            }
+            if let text = presentation.readout.text {
+                button.title = " \(text)"
+            } else {
+                button.title = self.hasStatusImage ? "" : "PM"
+            }
         }
 
         button.toolTip = presentation.tooltip
