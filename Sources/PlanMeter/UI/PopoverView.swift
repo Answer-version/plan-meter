@@ -21,22 +21,34 @@ struct PopoverView: View {
     @State private var showSettings = false
     @State private var measuredContentHeight: CGFloat = 460
 
-    private let headerFooterChrome: CGFloat = 94
+    private var headerFooterChrome: CGFloat {
+        self.store.updateChecker.bannerRelease != nil ? 128 : 94
+    }
 
     var body: some View {
+        // Observe `store.appLanguage` so switching language re-renders immediately.
+        let lang = self.store.appLanguage
         TimelineView(.periodic(from: .now, by: 15)) { context in
             let now = context.date
             VStack(spacing: 0) {
                 if self.showSettings {
-                    SettingsView(store: self.store, launchAtLogin: self.launchAtLogin) {
+                    SettingsView(
+                        store: self.store,
+                        launchAtLogin: self.launchAtLogin,
+                        updateChecker: self.store.updateChecker)
+                    {
                         withAnimation(.easeOut(duration: 0.15)) { self.showSettings = false }
                     }
                 } else {
-                    self.header(now: now)
+                    self.header(now: now, language: lang)
                     Divider().opacity(0.5)
-                    self.content(now: now)
+                    self.content(now: now, language: lang)
+                    if let release = self.store.updateChecker.bannerRelease {
+                        Divider().opacity(0.5)
+                        self.updateBanner(release: release, language: lang)
+                    }
                     Divider().opacity(0.5)
-                    self.footer
+                    self.footer(language: lang)
                 }
             }
             .frame(width: 380)
@@ -84,12 +96,12 @@ struct PopoverView: View {
         .opacity(0.001)
     }
 
-    private func header(now: Date) -> some View {
+    private func header(now: Date, language: AppLanguage) -> some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("套餐额度")
+                Text(L10n.t("套餐额度", "Plan Quotas", language: language))
                     .font(.system(size: 15, weight: .semibold))
-                Text(self.subtitle(now: now))
+                Text(self.subtitle(now: now, language: language))
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
@@ -107,7 +119,9 @@ struct PopoverView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(self.store.compactMode ? "切换到标准视图" : "切换到紧凑视图")
+            .help(self.store.compactMode
+                ? L10n.t("切换到标准视图", "Switch to Standard View", language: language)
+                : L10n.t("切换到紧凑视图", "Switch to Compact View", language: language))
 
             if self.store.isRefreshing {
                 ProgressView()
@@ -121,7 +135,7 @@ struct PopoverView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("立即刷新全部 (⌘R)")
+                .help(L10n.t("立即刷新全部 (⌘R)", "Refresh All (⌘R)", language: language))
             }
 
             Button(action: { withAnimation(.easeOut(duration: 0.15)) { self.showSettings = true } }) {
@@ -131,27 +145,29 @@ struct PopoverView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("设置 (⌘,)")
+            .help(L10n.t("设置 (⌘,)", "Settings (⌘,)", language: language))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
     }
 
-    private func subtitle(now: Date) -> String {
-        var parts: [String] = ["每 \(self.store.refreshMinutes) 分钟刷新"]
+    private func subtitle(now: Date, language: AppLanguage) -> String {
+        var parts: [String] = [
+            L10n.t("每 \(self.store.refreshMinutes) 分钟刷新", "Every \(self.store.refreshMinutes)m", language: language),
+        ]
         if let last = self.store.lastRefresh {
-            parts.append(Format.updatedAgo(last, now: now))
+            parts.append(Format.updatedAgo(last, now: now, language: language))
         } else if self.store.isRefreshing {
-            parts.append("正在读取…")
+            parts.append(L10n.t("正在读取…", "Loading…", language: language))
         }
         return parts.joined(separator: " · ")
     }
 
-    private func content(now: Date) -> some View {
+    private func content(now: Date, language: AppLanguage) -> some View {
         ScrollView {
             VStack(spacing: 8) {
                 if self.store.enabledProviders.isEmpty {
-                    self.emptyState
+                    self.emptyState(language: language)
                 } else {
                     ForEach(self.store.providerOrder, id: \.self) { id in
                         if self.store.enabledProviders.contains(id) {
@@ -166,7 +182,10 @@ struct PopoverView: View {
                                     isRefreshing: self.store.isRefreshing(id),
                                     compact: self.store.compactMode,
                                     metric: self.store.syncCardMetric ? self.store.menuBarMetric : .used,
-                                    primaryActionTitle: needsGeminiWebLogin ? "登录 Gemini App" : nil,
+                                    language: language,
+                                    primaryActionTitle: needsGeminiWebLogin
+                                        ? L10n.t("登录 Gemini App", "Sign in to Gemini App", language: language)
+                                        : nil,
                                     onPrimaryAction: needsGeminiWebLogin ? {
                                         self.onClosePopover?()
                                         self.store.openGeminiLogin()
@@ -175,7 +194,7 @@ struct PopoverView: View {
                                     self.store.refresh(provider: id, force: true)
                                 }
                             } else {
-                                PlaceholderCard(id: id)
+                                PlaceholderCard(id: id, language: language)
                             }
                         }
                     }
@@ -191,14 +210,39 @@ struct PopoverView: View {
         .frame(maxHeight: .infinity)
     }
 
-    private var emptyState: some View {
+    private func updateBanner(release: ReleaseInfo, language: AppLanguage) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(Color(hex: 0x4285F4))
+            Text(L10n.t("发现新版本 \(release.tagName)", "Update available: \(release.tagName)", language: language))
+                .font(.system(size: 10.5, weight: .medium))
+            Spacer(minLength: 4)
+            Link(L10n.t("前往下载", "Download", language: language), destination: release.releaseURL)
+                .font(.system(size: 10.5, weight: .medium))
+            Button(action: { self.store.updateChecker.dismissBanner(for: release.tagName) }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.t("忽略此版本", "Dismiss", language: language))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(Color(hex: 0x4285F4).opacity(0.08))
+    }
+
+    private func emptyState(language: AppLanguage) -> some View {
         VStack(spacing: 8) {
             Image(systemName: "slider.horizontal.3")
                 .font(.system(size: 20, weight: .light))
                 .foregroundStyle(.tertiary)
-            Text("还没有启用任何厂商")
+            Text(L10n.t("还没有启用任何厂商", "No providers enabled", language: language))
                 .font(.system(size: 12, weight: .medium))
-            Text("点击右上角齿轮，选择要监控的套餐。")
+            Text(L10n.t("点击右上角齿轮，选择要监控的套餐。", "Open Settings to choose which plans to monitor.", language: language))
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
         }
@@ -206,14 +250,14 @@ struct PopoverView: View {
         .padding(.vertical, 48)
     }
 
-    private var footer: some View {
+    private func footer(language: AppLanguage) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "lock.shield")
                 .font(.system(size: 9))
-            Text("凭据仅在本机使用，数据不上传")
+            Text(L10n.t("凭据仅在本机使用，数据不上传", "Local-only · Credentials never leave your Mac", language: language))
                 .font(.system(size: 9.5))
             Spacer()
-            Button("退出") {
+            Button(L10n.t("退出", "Quit", language: language)) {
                 NSApplication.shared.terminate(nil)
             }
             .buttonStyle(.plain)

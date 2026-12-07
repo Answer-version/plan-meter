@@ -34,25 +34,38 @@
 - **单厂商独立刷新与 429 冷却保护**：每张卡片都有独立的刷新按钮，单点重试不会连累其他厂商；遇到 HTTP 429 时解析 `Retry-After` 自动退避，避免触发更严格限流。
 - **低功耗原生设计**：零后端、纯 Swift + SwiftUI + AppKit，面板关闭时零 1 秒空转轮询；按定时周期与窗口重置时刻精准休眠，支持休眠唤醒与网络恢复自动刷新，以及点击外部自动收起。
 - **原生开机自启动**：基于 macOS `SMAppService` 一键开关「登录 macOS 时自动启动」，开机自启时静默驻留菜单栏。
+- **中英双语 & 自动检查更新**：界面默认跟随系统语言自动切换中文/英文（设置页支持手动切换即时生效）；每 24 小时静默检查 GitHub Releases，并支持一键手动检查更新。
 - **紧凑视图与快捷操作**：一键切换标准/紧凑视图；拖拽左侧手柄或上下箭头调整厂商顺序；面板高度自适应内容，支持 `⌥⌘P`、`⌘R`、`⌘,`、`Esc`。
 
 ---
 
 ## 快速安装
 
-### 环境要求
-- macOS 13.0+（Apple Silicon / Intel）
-- Xcode 或 Command Line Tools（`xcode-select --install`）
+### 方式一：Homebrew 一键安装（推荐）
 
-### 一键编译安装
+```bash
+brew install --cask --no-quarantine Answer-version/tap/planmeter
+```
+
+升级到最新版：
+
+```bash
+brew upgrade --cask Answer-version/tap/planmeter
+```
+
+### 方式二：下载预编译包
+
+前往 [GitHub Releases](https://github.com/Answer-version/plan-meter/releases) 下载 `PlanMeter-v*-macos-universal.zip`（支持 Apple Silicon & Intel），解压后拖入 `/Applications`。
+
+### 方式三：源码本地编译
+
+需要 macOS 13.0+ 与 Command Line Tools（`xcode-select --install`）：
 
 ```bash
 git clone https://github.com/Answer-version/plan-meter.git
 cd plan-meter
 make install
 ```
-
-安装脚本会自动编译、打包 `PlanMeter.app`、执行 ad-hoc 签名、安装到 `/Applications`（无写权限时回退到 `~/Applications`）并启动应用。
 
 > 首次打开如果被 macOS Gatekeeper 拦截，右键 `PlanMeter.app` → **打开**，或执行：
 > ```bash

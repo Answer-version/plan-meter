@@ -76,6 +76,13 @@ final class UsageStore: ObservableObject {
         didSet { self.saveSettings() }
     }
 
+    @Published var appLanguage: AppLanguage {
+        didSet {
+            L10n.language = self.appLanguage
+            self.saveSettings()
+        }
+    }
+
     @Published var geminiSource: GeminiSource {
         didSet {
             self.saveSettings()
@@ -122,11 +129,15 @@ final class UsageStore: ObservableObject {
             },
             webCookieProvider: {
                 await GeminiWebSession.cookieHeader()
+            },
+            webSessionRefresher: {
+                await GeminiWebSession.silentRefreshCookies()
             }),
         AntigravityProvider(),
     ]
 
     let notifier = QuotaNotifier()
+    let updateChecker = UpdateChecker()
 
     private var lastGood: [ProviderID: ProviderSnapshot] = [:]
     private var notifiedAlertKeys: Set<String> = []
@@ -149,6 +160,7 @@ final class UsageStore: ObservableObject {
     private static let globalHotKeyKey = "planmeter.globalHotKeyEnabled"
     private static let alertsEnabledKey = "planmeter.alertsEnabled"
     private static let alertThresholdKey = "planmeter.alertThresholdPercent"
+    private static let languageKey = "planmeter.language"
     nonisolated private static let geminiSourceKey = "planmeter.geminiSource"
     private static let orderKey = "planmeter.providerOrder"
     private static let cacheKey = "planmeter.cachedSnapshots"
@@ -203,6 +215,17 @@ final class UsageStore: ObservableObject {
         let savedThreshold = defaults.integer(forKey: Self.alertThresholdKey)
         self.alertThresholdPercent = savedThreshold >= 50 ? savedThreshold : 85
 
+        let loadedLanguage: AppLanguage
+        if let rawLang = defaults.string(forKey: Self.languageKey),
+           let lang = AppLanguage(rawValue: rawLang)
+        {
+            loadedLanguage = lang
+        } else {
+            loadedLanguage = .system
+        }
+        self.appLanguage = loadedLanguage
+        L10n.language = loadedLanguage
+
         if let rawGeminiSource = defaults.string(forKey: Self.geminiSourceKey),
            let source = GeminiSource(rawValue: rawGeminiSource)
         {
@@ -223,6 +246,7 @@ final class UsageStore: ObservableObject {
     func start() {
         self.setupSystemObservers()
         self.refresh(force: true)
+        self.updateChecker.scheduleAutoCheck()
     }
 
     func stop() {
@@ -435,7 +459,9 @@ final class UsageStore: ObservableObject {
         case .error:
             if let cached = self.lastGood[fresh.id], !cached.windows.isEmpty {
                 var merged = cached
-                merged.warning = "本次刷新失败，显示上次成功的数据：\(fresh.message ?? "未知错误")"
+                merged.warning = L10n.t(
+                    "本次刷新失败，显示上次成功的数据：\(fresh.message ?? "未知错误")",
+                    "Refresh failed — showing last cached data: \(fresh.message ?? "Unknown error")")
                 merged.errorDetail = fresh.errorDetail
                 merged.retryAfter = fresh.retryAfter
                 result = merged
@@ -483,9 +509,11 @@ final class UsageStore: ObservableObject {
         enabledProviders: Set<ProviderID>,
         providerOrder: [ProviderID],
         metric: MenuBarMetric,
+        language: AppLanguage = L10n.language,
         now: Date = Date()) -> String
     {
-        var lines = ["PlanMeter — AI 套餐额度"]
+        let en = language.isEnglish
+        var lines = [en ? "PlanMeter — AI Plan Quotas" : "PlanMeter — AI 套餐额度"]
         let ordered = providerOrder.filter { enabledProviders.contains($0) }
         for id in ordered {
             guard let snap = snapshots.first(where: { $0.id == id }) else { continue }
@@ -493,12 +521,16 @@ final class UsageStore: ObservableObject {
                 let tier = snap.plan.map { " (\($0))" } ?? ""
                 switch metric {
                 case .remaining:
-                    lines.append("\(snap.name)\(tier)：剩余 \(rem)%")
+                    lines.append(en ? "\(snap.name)\(tier): \(rem)% left" : "\(snap.name)\(tier)：剩余 \(rem)%")
                 case .used:
-                    lines.append("\(snap.name)\(tier)：已用 \(max(0, min(100, 100 - rem)))%")
+                    let used = max(0, min(100, 100 - rem))
+                    lines.append(en ? "\(snap.name)\(tier): \(used)% used" : "\(snap.name)\(tier)：已用 \(used)%")
                 }
             } else if snap.state != .ok {
-                lines.append("\(snap.name)：\(snap.state == .needsLogin ? "需登录" : "读取异常")")
+                let statusText = snap.state == .needsLogin
+                    ? (en ? "Sign in required" : "需登录")
+                    : (en ? "Error" : "读取异常")
+                lines.append(en ? "\(snap.name): \(statusText)" : "\(snap.name)：\(statusText)")
             }
         }
         return lines.joined(separator: "\n")
@@ -555,6 +587,7 @@ final class UsageStore: ObservableObject {
         defaults.set(self.globalHotKeyEnabled, forKey: Self.globalHotKeyKey)
         defaults.set(self.alertsEnabled, forKey: Self.alertsEnabledKey)
         defaults.set(self.alertThresholdPercent, forKey: Self.alertThresholdKey)
+        defaults.set(self.appLanguage.rawValue, forKey: Self.languageKey)
         defaults.set(self.geminiSource.rawValue, forKey: Self.geminiSourceKey)
         defaults.set(self.providerOrder.map(\.rawValue), forKey: Self.orderKey)
     }
@@ -581,7 +614,7 @@ final class UsageStore: ObservableObject {
         self.lastGood = Dictionary(uniqueKeysWithValues: enabledCached.map { ($0.id, $0) })
         self.snapshots = enabledCached.map { snapshot in
             var copy = snapshot
-            copy.warning = "显示上次缓存的数据，正在刷新…"
+            copy.warning = L10n.t("显示上次缓存的数据，正在刷新…", "Showing cached data, refreshing…")
             return copy
         }
         self.sortSnapshots()

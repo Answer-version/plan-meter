@@ -6,6 +6,7 @@ import PlanMeterCore
 struct SettingsView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var launchAtLogin: LaunchAtLoginController
+    @ObservedObject var updateChecker: UpdateChecker
     let onClose: () -> Void
 
     private let intervalOptions = [2, 5, 10, 15, 30]
@@ -14,6 +15,9 @@ struct SettingsView: View {
     @State private var showManualCookie = false
     @State private var manualCookieInput = ""
     @State private var geminiConnected = false
+
+    private var lang: AppLanguage { self.store.appLanguage }
+    private func t(_ zh: String, _ en: String) -> String { L10n.t(zh, en, language: self.lang) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,9 +29,9 @@ struct SettingsView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("返回 (Esc)")
+                .help(self.t("返回 (Esc)", "Back (Esc)"))
 
-                Text("设置")
+                Text(self.t("设置", "Settings"))
                     .font(.system(size: 14, weight: .semibold))
                 Spacer()
             }
@@ -38,7 +42,7 @@ struct SettingsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    section("显示的厂商与顺序") {
+                    section(self.t("显示的厂商与顺序", "Providers & Order")) {
                         VStack(spacing: 0) {
                             ForEach(Array(self.store.providerOrder.enumerated()), id: \.element) { index, id in
                                 HStack(spacing: 7) {
@@ -46,7 +50,7 @@ struct SettingsView: View {
                                         .font(.system(size: 9.5, weight: .semibold))
                                         .foregroundStyle(.tertiary)
                                         .frame(width: 12)
-                                        .help("拖动调整顺序")
+                                        .help(self.t("拖动调整顺序", "Drag to reorder"))
                                         .draggable(id.rawValue)
 
                                     Image(systemName: ProviderStyle.symbol(for: id))
@@ -98,11 +102,11 @@ struct SettingsView: View {
 
                             Divider().opacity(0.35)
                             HStack {
-                                Text("拖动左侧手柄或用箭头调整，顺序会同步到面板。")
+                                Text(self.t("拖动左侧手柄或用箭头调整，顺序会同步到面板。", "Drag handles or use arrows to reorder cards."))
                                     .font(.system(size: 9.5))
                                     .foregroundStyle(.tertiary)
                                 Spacer()
-                                Button("恢复默认") {
+                                Button(self.t("恢复默认", "Reset")) {
                                     self.store.resetProviderOrder()
                                 }
                                 .buttonStyle(.link)
@@ -112,9 +116,9 @@ struct SettingsView: View {
                         }
                     }
 
-                    section("菜单栏显示") {
+                    section(self.t("菜单栏显示", "Menu Bar")) {
                         HStack {
-                            Text("显示方式")
+                            Text(self.t("显示方式", "Display Mode"))
                                 .font(.system(size: 12))
                             Spacer()
                             Picker("", selection: self.$store.menuBarDisplayMode) {
@@ -123,13 +127,13 @@ struct SettingsView: View {
                                 }
                             }
                             .labelsHidden()
-                            .frame(width: 112)
+                            .frame(width: 118)
                             .controlSize(.small)
                         }
 
                         if self.store.menuBarDisplayMode == .pinned {
                             HStack {
-                                Text("指定厂商")
+                                Text(self.t("指定厂商", "Pinned Provider"))
                                     .font(.system(size: 12))
                                 Spacer()
                                 Picker("", selection: self.$store.menuBarPinnedProvider) {
@@ -138,14 +142,14 @@ struct SettingsView: View {
                                     }
                                 }
                                 .labelsHidden()
-                                .frame(width: 112)
+                                .frame(width: 118)
                                 .controlSize(.small)
                             }
                         }
 
                         if self.store.menuBarDisplayMode != .iconOnly && self.store.menuBarDisplayMode != .miniBars {
                             HStack {
-                                Text("百分比口径")
+                                Text(self.t("百分比口径", "Metric"))
                                     .font(.system(size: 12))
                                 Spacer()
                                 Picker("", selection: self.$store.menuBarMetric) {
@@ -160,14 +164,14 @@ struct SettingsView: View {
                             }
 
                             Toggle(isOn: self.$store.menuBarShowProviderTag) {
-                                Text("显示厂商简称（如 CL 58%）")
+                                Text(self.t("显示厂商简称（如 CL 58%）", "Show provider tag (e.g. CL 58%)"))
                                     .font(.system(size: 12))
                             }
                             .toggleStyle(.switch)
                             .controlSize(.mini)
 
                             Toggle(isOn: self.$store.syncCardMetric) {
-                                Text("面板卡片同步使用该口径")
+                                Text(self.t("面板卡片同步使用该口径", "Sync metric with popover cards"))
                                     .font(.system(size: 12))
                             }
                             .toggleStyle(.switch)
@@ -176,7 +180,7 @@ struct SettingsView: View {
 
                         Divider().opacity(0.35)
                         HStack {
-                            Text("菜单栏实时预览")
+                            Text(self.t("菜单栏实时预览", "Live Preview"))
                                 .font(.system(size: 10))
                                 .foregroundStyle(.tertiary)
                             Spacer()
@@ -184,9 +188,9 @@ struct SettingsView: View {
                         }
                     }
 
-                    section("Gemini 额度来源") {
+                    section(self.t("Gemini 额度来源", "Gemini Source")) {
                         HStack {
-                            Text("数据源")
+                            Text(self.t("数据源", "Source"))
                                 .font(.system(size: 12))
                             Spacer()
                             Picker("", selection: self.$store.geminiSource) {
@@ -204,17 +208,22 @@ struct SettingsView: View {
                                 Circle()
                                     .fill(self.geminiConnected ? Color(hex: 0x10A37F) : Color.secondary.opacity(0.35))
                                     .frame(width: 6, height: 6)
-                                Text(self.geminiConnected ? "Gemini App 已连接" : "Gemini App 未登录")
+                                Text(self.geminiConnected
+                                    ? self.t("Gemini App 已连接", "Gemini App connected")
+                                    : self.t("Gemini App 未登录", "Gemini App not signed in"))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                Button(self.geminiConnected ? "重新登录" : "登录 Gemini App") {
+                                Button(self.geminiConnected
+                                    ? self.t("重新登录", "Re-sign in")
+                                    : self.t("登录 Gemini App", "Sign in"))
+                                {
                                     self.store.openGeminiLogin()
                                 }
                                 .controlSize(.small)
 
                                 if self.geminiConnected {
-                                    Button("清除") {
+                                    Button(self.t("清除", "Clear")) {
                                         self.store.clearGeminiWebSession()
                                         self.geminiConnected = false
                                     }
@@ -224,18 +233,20 @@ struct SettingsView: View {
                                 }
                             }
 
-                            DisclosureGroup("手动粘贴 Cookie（可选）", isExpanded: self.$showManualCookie) {
+                            DisclosureGroup(self.t("手动粘贴 Cookie（可选）", "Paste Cookie Manually (Optional)"), isExpanded: self.$showManualCookie) {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text("在浏览器打开 gemini.google.com/usage 后，从开发者工具复制 Request Header 里的 Cookie 值：")
+                                    Text(self.t(
+                                        "在浏览器打开 gemini.google.com/usage 后，从开发者工具复制 Request Header 里的 Cookie 值：",
+                                        "Open gemini.google.com/usage in your browser and copy the Cookie request header from DevTools:"))
                                         .font(.system(size: 9.5))
                                         .foregroundStyle(.tertiary)
                                         .fixedSize(horizontal: false, vertical: true)
-                                    SecureField("粘贴 Cookie 内容…", text: self.$manualCookieInput)
+                                    SecureField(self.t("粘贴 Cookie 内容…", "Paste Cookie header…"), text: self.$manualCookieInput)
                                         .textFieldStyle(.roundedBorder)
                                         .controlSize(.small)
                                     HStack {
                                         Spacer()
-                                        Button("保存并读取") {
+                                        Button(self.t("保存并读取", "Save & Sync")) {
                                             let value = self.manualCookieInput
                                             self.manualCookieInput = ""
                                             self.store.saveGeminiManualCookie(value)
@@ -251,16 +262,18 @@ struct SettingsView: View {
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                         } else {
-                            Text("Gemini CLI 模式读取 ~/.gemini/oauth_creds.json 的每日额度（不支持 API Key）。")
+                            Text(self.t(
+                                "Gemini CLI 模式读取 ~/.gemini/oauth_creds.json 的每日额度（不支持 API Key）。",
+                                "Gemini CLI reads daily quotas from ~/.gemini/oauth_creds.json (API keys unsupported)."))
                                 .font(.system(size: 10))
                                 .foregroundStyle(.tertiary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
 
-                    section("通知提醒") {
+                    section(self.t("通知提醒", "Notifications")) {
                         Toggle(isOn: self.$store.alertsEnabled) {
-                            Text("额度预警与重置回血通知")
+                            Text(self.t("额度预警与重置回血通知", "Low-quota & reset recovery alerts"))
                                 .font(.system(size: 12))
                         }
                         .toggleStyle(.switch)
@@ -268,12 +281,12 @@ struct SettingsView: View {
 
                         if self.store.alertsEnabled {
                             HStack {
-                                Text("预警阈值")
+                                Text(self.t("预警阈值", "Alert Threshold"))
                                     .font(.system(size: 12))
                                 Spacer()
                                 Picker("", selection: self.$store.alertThresholdPercent) {
                                     ForEach(self.alertThresholdOptions, id: \.self) { pct in
-                                        Text("已用 \(pct)%").tag(pct)
+                                        Text(self.t("已用 \(pct)%", "\(pct)% used")).tag(pct)
                                     }
                                 }
                                 .labelsHidden()
@@ -289,9 +302,25 @@ struct SettingsView: View {
                         }
                     }
 
-                    section("常规与刷新") {
+                    section(self.t("常规与刷新", "General & Refresh")) {
+                        HStack {
+                            Text(self.t("界面语言", "Language"))
+                                .font(.system(size: 12))
+                            Spacer()
+                            Picker("", selection: self.$store.appLanguage) {
+                                ForEach(AppLanguage.allCases, id: \.self) { option in
+                                    Text(option.label).tag(option)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 118)
+                            .controlSize(.small)
+                        }
+
+                        Divider().opacity(0.35)
+
                         Toggle(isOn: self.launchAtLoginBinding) {
-                            Text("登录 macOS 时自动启动")
+                            Text(self.t("登录 macOS 时自动启动", "Launch at macOS login"))
                                 .font(.system(size: 12))
                         }
                         .toggleStyle(.switch)
@@ -305,14 +334,14 @@ struct SettingsView: View {
                         }
 
                         Toggle(isOn: self.$store.globalHotKeyEnabled) {
-                            Text("全局快捷键 ⌥⌘P 呼出/收起面板")
+                            Text(self.t("全局快捷键 ⌥⌘P 呼出/收起面板", "Global shortcut ⌥⌘P to toggle panel"))
                                 .font(.system(size: 12))
                         }
                         .toggleStyle(.switch)
                         .controlSize(.mini)
 
                         Toggle(isOn: self.$store.compactMode) {
-                            Text("面板紧凑模式")
+                            Text(self.t("面板紧凑模式", "Compact popover mode"))
                                 .font(.system(size: 12))
                         }
                         .toggleStyle(.switch)
@@ -321,12 +350,12 @@ struct SettingsView: View {
                         Divider().opacity(0.35)
 
                         HStack {
-                            Text("自动刷新间隔")
+                            Text(self.t("自动刷新间隔", "Refresh Interval"))
                                 .font(.system(size: 12))
                             Spacer()
                             Picker("", selection: self.$store.refreshMinutes) {
                                 ForEach(self.intervalOptions, id: \.self) { minutes in
-                                    Text("\(minutes) 分钟").tag(minutes)
+                                    Text(self.t("\(minutes) 分钟", "\(minutes) min")).tag(minutes)
                                 }
                             }
                             .labelsHidden()
@@ -335,18 +364,35 @@ struct SettingsView: View {
                         }
                     }
 
-                    section("关于") {
-                        VStack(alignment: .leading, spacing: 6) {
+                    section(self.t("关于与更新", "About & Updates")) {
+                        VStack(alignment: .leading, spacing: 7) {
                             HStack {
-                                Text("PlanMeter v\(Self.appVersion)")
+                                Text("PlanMeter v\(self.updateChecker.currentVersionString)")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.primary)
                                 Spacer()
-                                Link("GitHub 仓库", destination: URL(string: "https://github.com/Answer-version/plan-meter")!)
+                                Link("GitHub", destination: URL(string: "https://github.com/Answer-version/plan-meter")!)
                                     .font(.system(size: 10.5))
                             }
-                            Text("PlanMeter 直接读取本机的登录凭据，向各厂商自己的账户接口查询套餐额度。令牌仅在内存中使用，不会上传到任何第三方服务。")
-                            Text("凭据优先通过系统 security 工具读取，通常不会弹窗；若弹出授权框请点“始终允许”。")
+
+                            HStack(spacing: 8) {
+                                self.updateStatusView
+                                Spacer()
+                                Button(self.t("检查更新", "Check Updates")) {
+                                    self.updateChecker.checkNow()
+                                }
+                                .controlSize(.small)
+                                .disabled(self.updateChecker.state == .checking)
+                            }
+
+                            Divider().opacity(0.35)
+
+                            Text(self.t(
+                                "PlanMeter 直接读取本机的登录凭据，向各厂商自己的账户接口查询套餐额度。令牌仅在内存中使用，不会上传到任何第三方服务。",
+                                "PlanMeter reads local credentials directly and queries each vendor's own endpoint. Tokens stay in memory and are never uploaded."))
+                            Text(self.t(
+                                "凭据优先通过系统 security 工具读取，通常不会弹窗；若弹出授权框请点“始终允许”。",
+                                "Keychain access uses macOS security CLI with a 5s timeout. Click \"Always Allow\" if prompted."))
                         }
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
@@ -364,8 +410,38 @@ struct SettingsView: View {
         }
     }
 
-    private static var appVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.3.0"
+    @ViewBuilder
+    private var updateStatusView: some View {
+        switch self.updateChecker.state {
+        case .idle:
+            Text(self.t("每 24 小时自动检查 GitHub Releases", "Auto-checks GitHub Releases every 24h"))
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+        case .checking:
+            HStack(spacing: 5) {
+                ProgressView().controlSize(.mini)
+                Text(self.t("正在检查…", "Checking…"))
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+        case .upToDate:
+            Text(self.t("已是最新版本", "Up to date"))
+                .font(.system(size: 10))
+                .foregroundStyle(Color(hex: 0x10A37F))
+        case let .updateAvailable(info):
+            HStack(spacing: 6) {
+                Text(self.t("发现 \(info.tagName)", "New: \(info.tagName)"))
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x4285F4))
+                Link(self.t("前往下载", "Download"), destination: info.releaseURL)
+                    .font(.system(size: 10))
+            }
+        case let .failed(reason):
+            Text(self.t("检查失败：\(reason)", "Check failed: \(reason)"))
+                .font(.system(size: 10))
+                .foregroundStyle(ProviderStyle.stateColor(.error))
+                .lineLimit(2)
+        }
     }
 
     @ViewBuilder
@@ -382,7 +458,7 @@ struct SettingsView: View {
                         .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
                 } else {
-                    Text("仅图标")
+                    Text(self.t("仅图标", "Icon Only"))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }

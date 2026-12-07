@@ -10,6 +10,7 @@ struct ProviderCard: View {
     let isRefreshing: Bool
     var compact: Bool = false
     var metric: MenuBarMetric = .used
+    var language: AppLanguage = L10n.language
     var primaryActionTitle: String? = nil
     var onPrimaryAction: (() -> Void)? = nil
     let onRefresh: () -> Void
@@ -32,7 +33,8 @@ struct ProviderCard: View {
                             now: now,
                             accent: accent,
                             compact: self.compact,
-                            metric: self.metric)
+                            metric: self.metric,
+                            language: self.language)
                     }
                 }
             } else {
@@ -92,7 +94,7 @@ struct ProviderCard: View {
             Spacer(minLength: 4)
 
             HStack(spacing: 5) {
-                Text(Format.updatedAgo(snapshot.updatedAt, now: now))
+                Text(Format.updatedAgo(snapshot.updatedAt, now: now, language: self.language))
                     .font(.system(size: 9.5))
                     .foregroundStyle(.tertiary)
 
@@ -109,7 +111,7 @@ struct ProviderCard: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("仅刷新 \(snapshot.name)")
+                    .help(L10n.t("仅刷新 \(snapshot.name)", "Refresh \(snapshot.name)", language: self.language))
                 }
             }
         }
@@ -135,7 +137,7 @@ struct ProviderCard: View {
                             .controlSize(.mini)
                     }
                     if snapshot.state == .needsLogin || snapshot.state == .error {
-                        Button("重新检查", action: self.onRefresh)
+                        Button(L10n.t("重新检查", "Retry", language: self.language), action: self.onRefresh)
                             .buttonStyle(.link)
                             .font(.system(size: 10.5))
                     }
@@ -149,7 +151,10 @@ struct ProviderCard: View {
     }
 
     private func copyDiagnosticButton(detail: String) -> some View {
-        Button(self.copiedDiagnostic ? "已复制" : "复制诊断") {
+        Button(self.copiedDiagnostic
+            ? L10n.t("已复制", "Copied", language: self.language)
+            : L10n.t("复制诊断", "Copy Debug", language: self.language))
+        {
             let text = "[\(snapshot.name)] \(snapshot.state.rawValue)\n\(detail)"
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
@@ -174,10 +179,10 @@ struct ProviderCard: View {
 
     private var fallbackMessage: String {
         switch snapshot.state {
-        case .ok: return "暂无额度窗口。"
-        case .needsLogin: return "需要登录。"
-        case .unsupported: return "当前登录方式不支持读取套餐额度。"
-        case .error: return "读取失败。"
+        case .ok: return L10n.t("暂无额度窗口。", "No quota windows.", language: self.language)
+        case .needsLogin: return L10n.t("需要登录。", "Sign in required.", language: self.language)
+        case .unsupported: return L10n.t("当前登录方式不支持读取套餐额度。", "Current auth mode does not expose plan quotas.", language: self.language)
+        case .error: return L10n.t("读取失败。", "Failed to load.", language: self.language)
         }
     }
 }
@@ -188,6 +193,7 @@ private struct WindowRow: View {
     let accent: Color
     let compact: Bool
     let metric: MenuBarMetric
+    let language: AppLanguage
 
     private var barColor: Color {
         ProviderStyle.barColor(used: window.usedFraction, accent: accent)
@@ -196,15 +202,22 @@ private struct WindowRow: View {
     private var metricLabel: String {
         switch self.metric {
         case .used:
-            return "\(Format.percent(window.usedPercent)) 已用"
+            return L10n.t(
+                "\(Format.percent(window.usedPercent)) 已用",
+                "\(Format.percent(window.usedPercent)) used",
+                language: self.language)
         case .remaining:
-            return "\(Format.percent(max(0, 100 - window.usedPercent))) 剩余"
+            let rem = max(0, 100 - window.usedPercent)
+            return L10n.t(
+                "\(Format.percent(rem)) 剩余",
+                "\(Format.percent(rem)) left",
+                language: self.language)
         }
     }
 
     private var resetLabel: String {
-        let countdown = Format.resetCountdown(seconds: window.secondsUntilReset(now: now))
-        if let clock = Format.resetClockTime(window.resetsAt, now: now),
+        let countdown = Format.resetCountdown(seconds: window.secondsUntilReset(now: now), language: self.language)
+        if let clock = Format.resetClockTime(window.resetsAt, now: now, language: self.language),
            (window.secondsUntilReset(now: now) ?? 0) > 0
         {
             return "\(countdown) · \(clock)"
@@ -214,11 +227,11 @@ private struct WindowRow: View {
 
     var body: some View {
         let elapsed = window.elapsedFraction(now: now)
-        let pace = Format.paceStatus(usedFraction: window.usedFraction, elapsedFraction: elapsed)
+        let pace = Format.paceStatus(usedFraction: window.usedFraction, elapsedFraction: elapsed, language: self.language)
 
         VStack(alignment: .leading, spacing: self.compact ? 3.5 : 5) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(window.label)
+                Text(Format.windowLabel(window.label, language: self.language))
                     .font(.system(size: self.compact ? 11 : 11.5, weight: .medium))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -243,7 +256,7 @@ private struct WindowRow: View {
 
                 if let elapsed {
                     HStack(spacing: 3) {
-                        Text("时间 \(Format.percent(elapsed * 100))")
+                        Text(L10n.t("时间 \(Format.percent(elapsed * 100))", "Time \(Format.percent(elapsed * 100))", language: self.language))
                             .foregroundStyle(.tertiary)
                         if let pace {
                             Text("·")
@@ -271,6 +284,7 @@ private struct WindowRow: View {
 
 struct PlaceholderCard: View {
     let id: ProviderID
+    var language: AppLanguage = L10n.language
 
     var body: some View {
         HStack(spacing: 9) {
@@ -278,7 +292,7 @@ struct PlaceholderCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(id.displayName)
                     .font(.system(size: 13, weight: .semibold))
-                Text("读取中…")
+                Text(L10n.t("读取中…", "Loading…", language: self.language))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.secondary)
             }

@@ -26,12 +26,16 @@ final class QuotaNotifier: ObservableObject {
                     Task { @MainActor in
                         self.authorizationHint = granted
                             ? nil
-                            : "通知权限未开启，请在「系统设置 → 通知 → PlanMeter」中允许。"
+                            : L10n.t(
+                                "通知权限未开启，请在「系统设置 → 通知 → PlanMeter」中允许。",
+                                "Notifications are off. Enable them in System Settings → Notifications → PlanMeter.")
                     }
                 }
             case .denied:
                 Task { @MainActor in
-                    self.authorizationHint = "通知权限已关闭，请在「系统设置 → 通知 → PlanMeter」中开启。"
+                    self.authorizationHint = L10n.t(
+                        "通知权限已关闭，请在「系统设置 → 通知 → PlanMeter」中开启。",
+                        "Notifications are disabled in System Settings → Notifications → PlanMeter.")
                 }
             default:
                 Task { @MainActor in

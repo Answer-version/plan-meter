@@ -47,13 +47,16 @@ public struct GeminiProvider: UsageProvider {
 
     private let sourceProvider: @Sendable () -> GeminiSource
     private let webCookieProvider: @Sendable () async -> String?
+    private let webSessionRefresher: (@Sendable () async -> String?)?
 
     public init(
         sourceProvider: @escaping @Sendable () -> GeminiSource = { .auto },
-        webCookieProvider: @escaping @Sendable () async -> String? = { GeminiWebCredentials.loadFallbackCookie() })
+        webCookieProvider: @escaping @Sendable () async -> String? = { GeminiWebCredentials.loadFallbackCookie() },
+        webSessionRefresher: (@Sendable () async -> String?)? = nil)
     {
         self.sourceProvider = sourceProvider
         self.webCookieProvider = webCookieProvider
+        self.webSessionRefresher = webSessionRefresher
     }
 
     public func fetch(now: Date) async -> ProviderSnapshot {
@@ -92,7 +95,15 @@ public struct GeminiProvider: UsageProvider {
     }
 
     private func fetchGeminiApp(cookie: String, now: Date) async -> ProviderSnapshot {
-        await GeminiAppClient.fetch(cookie: cookie, now: now)
+        let first = await GeminiAppClient.fetch(cookie: cookie, now: now)
+        if first.state == .needsLogin,
+           let refresher = self.webSessionRefresher,
+           let refreshedCookie = await refresher(),
+           !refreshedCookie.isEmpty
+        {
+            return await GeminiAppClient.fetch(cookie: refreshedCookie, now: now)
+        }
+        return first
     }
 
     // MARK: - Gemini CLI (cloudcode-pa OAuth)

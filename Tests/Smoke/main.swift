@@ -5,6 +5,7 @@ import Foundation
 // Run with: make test
 
 var failures = 0
+L10n.language = .zhHans
 
 func check(_ condition: @autoclosure () -> Bool, _ message: String) {
     if !condition() {
@@ -321,6 +322,28 @@ let alertEventsReset = QuotaAlertEvaluator.evaluate(
     alreadyNotifiedKeys: &notifiedKeys)
 check(alertEventsReset.count == 1 && alertEventsReset[0].kind == .resetRecovered, "alert fires on reset recovery")
 
+// MARK: - Localization & AppVersion
+
+let utcCal: Calendar = {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(secondsFromGMT: 0)!
+    return cal
+}()
+let baseTime = ISO8601.date("2026-12-07T10:00:00Z")!
+
+check(Format.resetCountdown(seconds: 2 * 3600 + 14 * 60, language: .en) == "Resets in 2h 14m", "en countdown")
+check(Format.paceStatus(usedFraction: 0.72, elapsedFraction: 0.50, language: .en) == Format.PaceStatus(text: "Fast +22%", isFast: true),
+      "en pace fast")
+check(Format.windowLabel("5 小时窗口", language: .en) == "5-Hour Window", "en window label")
+check(Format.windowLabel("Gemini · 5 小时", language: .en) == "Gemini · 5h", "en antigravity label")
+check(Format.resetClockTime(ISO8601.date("2026-12-08T08:05:00Z"), now: baseTime, calendar: utcCal, language: .en) == "Tmr 08:05",
+      "en reset clock tomorrow")
+
+check(AppVersion("v0.4.0")! > AppVersion("0.3.10")!, "semver major/minor compare")
+check(AppVersion("0.3.10")! > AppVersion("0.3.2")!, "semver numeric patch compare")
+check(AppVersion("v0.4.0") == AppVersion("0.4.0"), "semver strips v prefix")
+check(AppVersion("not-a-version") == nil, "semver rejects invalid string")
+
 check(Format.paceStatus(usedFraction: 0.72, elapsedFraction: 0.50) == Format.PaceStatus(text: "偏快 +22%", isFast: true),
       "pace fast")
 check(Format.paceStatus(usedFraction: 0.30, elapsedFraction: 0.50) == Format.PaceStatus(text: "富余 20%", isFast: false),
@@ -329,9 +352,6 @@ check(Format.paceStatus(usedFraction: 0.52, elapsedFraction: 0.50) == Format.Pac
       "pace steady")
 check(Format.paceStatus(usedFraction: 0.50, elapsedFraction: 0.02) == nil, "pace hidden early in window")
 
-var utcCal = Calendar(identifier: .gregorian)
-utcCal.timeZone = TimeZone(secondsFromGMT: 0)!
-let baseTime = ISO8601.date("2026-12-07T10:00:00Z")!
 check(Format.resetClockTime(ISO8601.date("2026-12-07T15:30:00Z"), now: baseTime, calendar: utcCal) == "15:30",
       "reset clock same day")
 check(Format.resetClockTime(ISO8601.date("2026-12-08T08:05:00Z"), now: baseTime, calendar: utcCal) == "明天 08:05",

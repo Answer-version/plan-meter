@@ -166,17 +166,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.store.$enabledProviders,
             self.store.$menuBarDisplayMode,
             self.store.$menuBarPinnedProvider)
-        let b = Publishers.CombineLatest3(
+        let b = Publishers.CombineLatest4(
             self.store.$menuBarMetric,
             self.store.$menuBarShowProviderTag,
-            self.store.$providerOrder)
+            self.store.$providerOrder,
+            self.store.$appLanguage)
 
         Publishers.CombineLatest(a, b)
             .map { groupA, groupB -> StatusPresentation in
                 // Use the emitted tuple values directly because `@Published`
                 // fires during `willSet`, before `self.store.*` holds the new value.
                 let (snapshots, enabledProviders, mode, pinned) = groupA
-                let (metric, showTag, order) = groupB
+                let (metric, showTag, order, language) = groupB
                 let now = Date()
                 let readout = MenuBarFormatter.readout(
                     snapshots: snapshots,
@@ -192,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     enabledProviders: enabledProviders,
                     providerOrder: order,
                     metric: metric,
+                    language: language,
                     now: now)
                 return StatusPresentation(readout: readout, tooltip: tooltip)
             }
@@ -273,17 +275,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showContextMenu() {
         let menu = NSMenu()
-        let open = NSMenuItem(title: "打开面板", action: #selector(self.openFromMenu), keyEquivalent: "")
+        let open = NSMenuItem(title: L10n.t("打开面板", "Open Panel"), action: #selector(self.openFromMenu), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
 
-        let refresh = NSMenuItem(title: "立即刷新全部", action: #selector(self.refreshFromMenu), keyEquivalent: "r")
+        let refresh = NSMenuItem(title: L10n.t("立即刷新全部", "Refresh All"), action: #selector(self.refreshFromMenu), keyEquivalent: "r")
         refresh.target = self
         menu.addItem(refresh)
 
         menu.addItem(.separator())
 
-        let quit = NSMenuItem(title: "退出 PlanMeter", action: #selector(self.quitFromMenu), keyEquivalent: "q")
+        let quit = NSMenuItem(title: L10n.t("退出 PlanMeter", "Quit PlanMeter"), action: #selector(self.quitFromMenu), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
 

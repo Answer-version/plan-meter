@@ -20,11 +20,11 @@ public struct HTTPError: LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self.status {
-        case 401: return "登录凭据无效或已过期（HTTP 401）"
-        case 403: return "访问被拒绝（HTTP 403）"
-        case 429: return "请求过于频繁，已被限流（HTTP 429）"
-        case 500...599: return "服务端暂时异常（HTTP \(self.status)）"
-        default: return "请求失败（HTTP \(self.status)）"
+        case 401: return L10n.t("登录凭据无效或已过期（HTTP 401）", "Invalid or expired credentials (HTTP 401)")
+        case 403: return L10n.t("访问被拒绝（HTTP 403）", "Access denied (HTTP 403)")
+        case 429: return L10n.t("请求过于频繁，已被限流（HTTP 429）", "Rate limited (HTTP 429)")
+        case 500...599: return L10n.t("服务端暂时异常（HTTP \(self.status)）", "Service temporarily unavailable (HTTP \(self.status))")
+        default: return L10n.t("请求失败（HTTP \(self.status)）", "Request failed (HTTP \(self.status))")
         }
     }
 

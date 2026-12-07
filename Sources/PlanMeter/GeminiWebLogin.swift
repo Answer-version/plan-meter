@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import WebKit
+@preconcurrency import WebKit
 #if canImport(PlanMeterCore)
 import PlanMeterCore
 #endif
@@ -44,6 +44,19 @@ enum GeminiWebSession {
 
     static func hasActiveSession() async -> Bool {
         await self.cookieHeader() != nil
+    }
+
+    /// Quietly loads `gemini.google.com/usage` in a short-lived offscreen WKWebView
+    /// so Google's own page script can rotate short-lived `__Secure-1PSIDTS` /
+    /// `__Secure-3PSIDTS` cookies using the long-lived `__Secure-1PSID` session.
+    /// Tears down the WKWebView immediately once done or after timeout.
+    static func silentRefreshCookies() async -> String? {
+        // Manual cookies cannot be rotated by WebKit.
+        if self.hasManualCookie() { return nil }
+        guard await self.webKitCookieHeader() != nil else { return nil }
+
+        let refresher = SilentCookieRefresher()
+        return await refresher.refresh(timeoutSeconds: 10)
     }
 
     static func clearSession() async {
@@ -129,7 +142,7 @@ final class GeminiLoginWindowController: NSObject, NSWindowDelegate {
 
         let hosting = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hosting)
-        win.title = "登录 Gemini App — PlanMeter"
+        win.title = L10n.t("登录 Gemini App — PlanMeter", "Sign in to Gemini App — PlanMeter")
         win.setContentSize(NSSize(width: 540, height: 720))
         win.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         win.isReleasedWhenClosed = false
@@ -161,23 +174,25 @@ private struct GeminiLoginSheetView: View {
                     .foregroundStyle(self.detectedSession ? Color(hex: 0x10A37F) : Color(hex: 0x4285F4))
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(self.detectedSession ? "已检测到 Gemini 登录态" : "登录 Google 账号以读取 Gemini App 额度")
+                    Text(self.detectedSession
+                        ? L10n.t("已检测到 Gemini 登录态", "Gemini session detected")
+                        : L10n.t("登录 Google 账号以读取 Gemini App 额度", "Sign in to Google to read Gemini App quotas"))
                         .font(.system(size: 12, weight: .semibold))
                     Text(self.detectedSession
-                        ? "确认页面已显示正确的 Google 账号后，点击右侧按钮立即同步。"
-                        : "登录完成后若未自动跳转，请点击「前往额度页」或直接点击右侧按钮。")
+                        ? L10n.t("确认页面已显示正确的 Google 账号后，点击右侧按钮立即同步。", "Verify your Google account, then click Done to fetch quotas.")
+                        : L10n.t("登录完成后若未自动跳转，请点击「前往额度页」或直接点击右侧按钮。", "After signing in, open Usage Page or click Done to sync."))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 8)
 
-                Button("前往额度页") {
+                Button(L10n.t("前往额度页", "Usage Page")) {
                     self.reloadTrigger = UUID()
                 }
                 .controlSize(.small)
 
-                Button("完成并读取") {
+                Button(L10n.t("完成并读取", "Done & Sync")) {
                     self.onFinish()
                 }
                 .buttonStyle(.borderedProminent)
@@ -254,6 +269,95 @@ private struct GeminiWebViewRepresentable: NSViewRepresentable {
                 webView.load(URLRequest(url: requestURL))
             }
             return nil
+        }
+    }
+}
+
+/// Short-lived headless WKWebView runner that triggers Google's RotateCookies
+/// flow without showing any window or keeping WebKit resident in memory.
+@MainActor
+private final class SilentCookieRefresher: NSObject, WKNavigationDelegate {
+    private var webView: WKWebView?
+    private var continuation: CheckedContinuation<String?, Never>?
+    private var timeoutTask: Task<Void, Never>?
+    private var settleTask: Task<Void, Never>?
+
+    func refresh(timeoutSeconds: Double) async -> String? {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .default()
+            let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: config)
+            view.customUserAgent = GeminiWebSession.safariUserAgent
+            view.navigationDelegate = self
+            self.webView = view
+            view.load(URLRequest(url: GeminiWebSession.usageURL))
+
+            self.timeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+                await self?.finishWithCurrentCookies()
+            }
+        }
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void)
+    {
+        if let url = navigationAction.request.url {
+            let host = url.host?.lowercased() ?? ""
+            let path = url.path.lowercased()
+            // Interactive Google sign-in or /sorry verification requires the user.
+            if (host == "accounts.google.com" && (path.contains("signin") || path.contains("servicelogin") || path.contains("challenge")))
+                || (host.hasSuffix("google.com") && path.hasPrefix("/sorry"))
+            {
+                decisionHandler(.cancel)
+                self.complete(with: nil)
+                return
+            }
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard let host = webView.url?.host?.lowercased(), host == "gemini.google.com" else {
+            return
+        }
+        // Give Google's page ~1.5s to complete background RotateCookies XHR, then harvest.
+        self.settleTask?.cancel()
+        self.settleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await self?.finishWithCurrentCookies()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        self.complete(with: nil)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        self.complete(with: nil)
+    }
+
+    private func finishWithCurrentCookies() async {
+        guard self.continuation != nil else { return }
+        let refreshed = await GeminiWebSession.webKitCookieHeader()
+        self.complete(with: refreshed)
+    }
+
+    private func complete(with result: String?) {
+        self.timeoutTask?.cancel()
+        self.timeoutTask = nil
+        self.settleTask?.cancel()
+        self.settleTask = nil
+        self.webView?.stopLoading()
+        self.webView?.navigationDelegate = nil
+        self.webView = nil
+        if let continuation = self.continuation {
+            self.continuation = nil
+            continuation.resume(returning: result)
         }
     }
 }

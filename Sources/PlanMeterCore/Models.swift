@@ -28,13 +28,13 @@ public enum ProviderID: String, CaseIterable, Codable, Sendable {
     public var loginHint: String {
         switch self {
         case .claude:
-            return "打开 Claude Code 并完成登录"
+            return L10n.t("打开 Claude Code 并完成登录", "Open Claude Code and sign in")
         case .codex:
-            return "运行 codex 并完成 ChatGPT 登录"
+            return L10n.t("运行 codex 并完成 ChatGPT 登录", "Run codex and sign in with ChatGPT")
         case .gemini:
-            return "登录 Gemini App（gemini.google.com）或运行 gemini 完成 Google 登录"
+            return L10n.t("登录 Gemini App（gemini.google.com）或运行 gemini 完成 Google 登录", "Sign in to Gemini App (gemini.google.com) or run gemini CLI")
         case .antigravity:
-            return "打开 Antigravity 完成 Google 登录"
+            return L10n.t("打开 Antigravity 完成 Google 登录", "Open Antigravity and sign in with Google")
         }
     }
 }
@@ -214,7 +214,7 @@ public enum GeminiSource: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .auto: return "自动"
+        case .auto: return L10n.t("自动", "Auto")
         case .app: return "Gemini App"
         case .cli: return "Gemini CLI"
         }
@@ -229,10 +229,10 @@ public enum MenuBarDisplayMode: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .lowest: return "最低剩余"
-        case .pinned: return "指定厂商"
-        case .miniBars: return "迷你水位图"
-        case .iconOnly: return "仅图标"
+        case .lowest: return L10n.t("最低剩余", "Lowest Left")
+        case .pinned: return L10n.t("指定厂商", "Pinned")
+        case .miniBars: return L10n.t("迷你水位图", "Mini Bars")
+        case .iconOnly: return L10n.t("仅图标", "Icon Only")
         }
     }
 }
@@ -254,8 +254,8 @@ public enum MenuBarMetric: String, CaseIterable, Codable, Sendable {
 
     public var label: String {
         switch self {
-        case .remaining: return "剩余 %"
-        case .used: return "已用 %"
+        case .remaining: return L10n.t("剩余 %", "Left %")
+        case .used: return L10n.t("已用 %", "Used %")
         }
     }
 }
@@ -385,19 +385,24 @@ public struct QuotaAlertEvent: Equatable, Sendable {
     public var title: String {
         switch self.kind {
         case .highUsage:
-            return "\(self.providerName) 额度预警"
+            return L10n.t("\(self.providerName) 额度预警", "\(self.providerName) Quota Alert")
         case .resetRecovered:
-            return "\(self.providerName) 额度已重置"
+            return L10n.t("\(self.providerName) 额度已重置", "\(self.providerName) Quota Reset")
         }
     }
 
     public var body: String {
+        let label = Format.windowLabel(self.windowLabel)
+        let rem = max(0, 100 - self.usedPercent)
         switch self.kind {
         case .highUsage:
-            let rem = max(0, 100 - self.usedPercent)
-            return "\(self.windowLabel) 已用 \(self.usedPercent)%（仅剩 \(rem)%）"
+            return L10n.t(
+                "\(label) 已用 \(self.usedPercent)%（仅剩 \(rem)%）",
+                "\(label) is at \(self.usedPercent)% used (\(rem)% left)")
         case .resetRecovered:
-            return "\(self.windowLabel) 已重置，当前剩余 \(max(0, 100 - self.usedPercent))%"
+            return L10n.t(
+                "\(label) 已重置，当前剩余 \(rem)%",
+                "\(label) has reset — \(rem)% available")
         }
     }
 }
