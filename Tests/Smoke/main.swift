@@ -152,10 +152,40 @@ if case let .ok(plan, appWindows) = GeminiAppClient.parseWebUsageResponse(Data(g
 
 let geminiWebNextAccount = """
 )]}'
-[{"data":{"viewer":{"rpcs":{"getUsageInfo":null}}},"errors":[{"path":["viewer","rpcs","getUsageInfo"],"extensions":{"status":{"code":7}}}]}]
+[{"data":{"viewer":{"if_can_see_usage_limits":{"rpcs":{"getUsageInfo":null}}}},"errors":[{"path":["viewer","if_can_see_usage_limits","rpcs","getUsageInfo"],"extensions":{"status":{"code":7}}}]}]
 """
 check(GeminiAppClient.parseWebUsageResponse(Data(geminiWebNextAccount.utf8)) == .tryNextAccount,
-      "Gemini App gRPC code 7 triggers next /u/N account")
+      "Gemini App gRPC code 7 under nested path triggers next /u/N account")
+
+let geminiWebNewNested = """
+)]}'
+[{"data":{"viewer":{"status":{"accountAttributes":{"isTier1ConsumerAccount":true}},"if_can_see_usage_limits":{"rpcs":{"getUsageInfo":{"pools":[{"poolType":"GXU_FIVE_HOURLY","percentageUsed":0.25,"gxu":{"windowRefreshesAt":"2026-12-08T20:00:00Z"}}]}}}}}}]
+"""
+if case let .ok(plan, nestedWindows) = GeminiAppClient.parseWebUsageResponse(Data(geminiWebNewNested.utf8)) {
+    check(plan == "Google AI Pro" && nestedWindows.count == 1 && approx(nestedWindows[0].usedPercent, 25),
+          "Gemini App new nested if_can_see_usage_limits schema parses cleanly")
+} else {
+    check(false, "Gemini App new nested schema should parse as .ok")
+}
+
+let geminiWebUnauth = """
+[{"data":{"viewer":{"status":{"rejectionReason":"UNAUTHENTICATED"}}}}]
+"""
+check(GeminiAppClient.parseWebUsageResponse(Data(geminiWebUnauth.utf8)) == .signedOut,
+      "Gemini App rejectionReason UNAUTHENTICATED maps to signedOut")
+
+let geminiWebStaleSig = """
+[{"data":null,"errors":[{"message":"field does not exist: ViewerRpcs.getUserStatus","errorType":"VALIDATION_ERROR","extensions":{"status":{"code":3}}}]}]
+"""
+if case .staleSignature = GeminiAppClient.parseWebUsageResponse(Data(geminiWebStaleSig.utf8)) {
+    check(true, "Gemini App VALIDATION_ERROR maps to staleSignature")
+} else {
+    check(false, "Gemini App VALIDATION_ERROR should map to staleSignature")
+}
+
+let sampleChunkJS = #"h={kind:`PreloadableConcreteRequest`,params:{id:`2/5lDNmBrHIZkSoin7wYb4bP/STTnKMgWgTsrorauoKeg=`,metadata:{},name:`UsagePageQuery`,operationKind:`query`}}"#
+check(GeminiAppClient.extractUsagePageQuerySignature(from: sampleChunkJS) == "2/5lDNmBrHIZkSoin7wYb4bP/STTnKMgWgTsrorauoKeg=",
+      "Gemini App extracts UsagePageQuery signature from JS bundle")
 
 check(GeminiAppClient.parseWebUsageResponse(Data("<!doctype html><html></html>".utf8)) == .signedOut,
       "Gemini App HTML response treated as signedOut")
